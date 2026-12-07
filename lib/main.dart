@@ -1,0 +1,69 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'welcome_screen.dart';
+import 'dashboard.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(
+    url: 'https://hzsnfzunuhiprcysxdmo.supabase.co',
+    publishableKey: 'sb_publishable_7I6p9I6MCtDlAX-8ymdtNQ_NVVvAUCJ',
+  );
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Marti App',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        colorScheme: const ColorScheme.dark(
+          primary: Colors.white,
+          secondary: Colors.white,
+        ),
+        useMaterial3: true,
+      ),
+      home: const AuthWrapper(),
+    );
+  }
+}
+
+/// Routes users to [DashboardScreen] when signed-in, or [WelcomeScreen] when not.
+class AuthWrapper extends StatelessWidget {
+  const AuthWrapper({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<AuthState>(
+      stream: Supabase.instance.client.auth.onAuthStateChange,
+      builder: (context, snapshot) {
+        final session = snapshot.data?.session ??
+            Supabase.instance.client.auth.currentSession;
+
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            session == null) {
+          return const Scaffold(
+            backgroundColor: Color(0xFF080810),
+            body: Center(
+              child: CircularProgressIndicator(
+                color: Color(0xFF6366F1),
+                strokeWidth: 2.5,
+              ),
+            ),
+          );
+        }
+
+        if (session != null) {
+          return const DashboardScreen();
+        }
+
+        return const WelcomeScreen();
+      },
+    );
+  }
+}
