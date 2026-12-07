@@ -767,28 +767,29 @@ class _HomeScreenState extends State<HomeScreen> {
                                                               ],
                                                             ),
                                                           ),
-                                                          Container(
-                                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                                            decoration: BoxDecoration(
-                                                              color: Colors.black.withOpacity(0.32),
-                                                              borderRadius: BorderRadius.circular(12),
-                                                              border: Border.all(color: Colors.white.withOpacity(0.18)),
-                                                            ),
-                                                            child: Row(
-                                                              children: [
-                                                                const Icon(Icons.people_alt_rounded, color: Colors.white, size: 12),
-                                                                const SizedBox(width: 4),
-                                                                Text(
-                                                                  "$guestCount Going",
-                                                                  style: const TextStyle(
-                                                                    color: Colors.white,
-                                                                    fontWeight: FontWeight.bold,
-                                                                    fontSize: 10.5,
+                                                          if (itemMap['isMine'] == true)
+                                                            Container(
+                                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                              decoration: BoxDecoration(
+                                                                color: Colors.black.withOpacity(0.32),
+                                                                borderRadius: BorderRadius.circular(12),
+                                                                border: Border.all(color: Colors.white.withOpacity(0.18)),
+                                                              ),
+                                                              child: Row(
+                                                                children: [
+                                                                  const Icon(Icons.people_alt_rounded, color: Colors.white, size: 12),
+                                                                  const SizedBox(width: 4),
+                                                                  Text(
+                                                                    "$guestCount Going",
+                                                                    style: const TextStyle(
+                                                                      color: Colors.white,
+                                                                      fontWeight: FontWeight.bold,
+                                                                      fontSize: 10.5,
+                                                                    ),
                                                                   ),
-                                                                ),
-                                                              ],
+                                                                ],
+                                                              ),
                                                             ),
-                                                          ),
                                                         ],
                                                       ),
                                                     ],

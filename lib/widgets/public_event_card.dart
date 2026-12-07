@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/supabase_service.dart';
 
 /// Shared visual helpers and data mapper for event cards across Home & Public Events.
 class EventCardHelper {
@@ -169,6 +170,8 @@ class PublicEventCard extends StatelessWidget {
     final bool isPaused = (docData['status'] ?? 'Active').toString().toLowerCase() == 'paused';
     final bool allowRefund = docData['allow_refund'] == true;
     final int guestCount = (docData['guests'] as num?)?.toInt() ?? 0;
+    final String? uid = SupabaseService.instance.currentUserId;
+    final bool isMine = uid != null && (docData['creator_id'] ?? '').toString() == uid;
 
     return GestureDetector(
       onTap: onTap,
@@ -361,17 +364,19 @@ class PublicEventCard extends StatelessWidget {
                       ),
                       Row(
                         children: [
-                          Icon(Icons.people_alt_rounded, size: 13, color: Colors.white.withOpacity(0.55)),
-                          const SizedBox(width: 4),
-                          Text(
-                            '$guestCount Going',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.75),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                          if (isMine) ...[
+                            Icon(Icons.people_alt_rounded, size: 13, color: Colors.white.withOpacity(0.55)),
+                            const SizedBox(width: 4),
+                            Text(
+                              '$guestCount Going',
+                              style: TextStyle(
+                                color: Colors.white.withOpacity(0.75),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 6),
+                            const SizedBox(width: 6),
+                          ],
                           Icon(Icons.arrow_forward_ios_rounded, size: 11, color: colors[0]),
                         ],
                       ),

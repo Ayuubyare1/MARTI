@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'guests_sheet.dart';
+import 'invite_guest_sheet.dart';
 import 'my_reinvited_sheet.dart';
 import 'scanner_screen.dart';
 import '../widgets/top_banner.dart';
@@ -320,6 +321,44 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                       fontWeight: FontWeight.w900,
                                       fontSize: 16,
                                       letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Invite Guest Button (Host direct invite)
+                          GestureDetector(
+                            onTap: () {
+                              showModalBottomSheet(
+                                context: context,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                backgroundColor: Colors.transparent,
+                                builder: (_) => InviteGuestSheet(event: item),
+                              );
+                            },
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF00C9FF).withOpacity(0.14),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: const Color(0xFF00C9FF).withOpacity(0.45), width: 1.4),
+                              ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.person_add_alt_1_rounded, color: Color(0xFF00C9FF), size: 20),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    "Invite Guest",
+                                    style: TextStyle(
+                                      color: Color(0xFF00C9FF),
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 15,
                                     ),
                                   ),
                                 ],

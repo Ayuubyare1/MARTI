@@ -354,6 +354,148 @@ class SupabaseService {
     return (res is num) ? res.toDouble() : double.tryParse(res?.toString() ?? '') ?? 0.0;
   }
 
+  // ── Direct Event Invitations ───────────────────────────────────
+
+  /// Sends a direct invitation from an event host to a user, with chosen tier & free/paid option.
+  /// Returns null on success or a friendly error message if already invited/joined.
+  Future<String?> sendEventInvitation({
+    required Map<String, dynamic> event,
+    required String recipientId,
+    required String recipientName,
+    required String codeType,
+    required String codeUsed,
+    required bool isFreeInvite,
+    required double ticketPrice,
+    String personalMessage = '',
+  }) async {
+    final hostId = currentUserId;
+    if (hostId == null || recipientId.isEmpty) return 'Not authenticated.';
+    final eventId = (event['id'] ?? '').toString();
+    if (eventId.isEmpty) return 'Invalid event.';
+
+    // Check if recipient is already a guest or has a pending request
+    final existingReq = await client
+        .from('requests')
+        .select('status')
+        .eq('event_id', eventId)
+        .eq('applicant_id', recipientId);
+    for (final row in existingReq) {
+      final st = (row['status'] ?? '').toString();
+      if (st == 'Accepted') return '$recipientName has already joined this event.';
+      if (st == 'Pending') return '$recipientName already has a pending join request.';
+    }
+
+    // Check if an active Pending invitation already exists
+    final existingInv = await client
+        .from('invitations')
+        .select('id, status')
+        .eq('event_id', eventId)
+        .eq('recipient_id', recipientId)
+        .eq('status', 'Pending');
+    if (existingInv.isNotEmpty) {
+      return '$recipientName already has a pending invitation for this event.';
+    }
+
+    final hostName = await getDisplayName(hostId);
+    final eventTitle = (event['title'] ?? 'Event').toString();
+    final eventDate = (event['date'] ?? '').toString();
+    final eventTime = (event['time'] ?? '').toString();
+    final eventLocation = (event['location'] ?? '').toString();
+    final bool allowRefund = event['allowRefund'] == true;
+
+    final inserted = await client.from('invitations').insert({
+      'event_id': eventId,
+      'event_title': eventTitle,
+      'event_date': eventDate,
+      'event_time': eventTime,
+      'event_location': eventLocation,
+      'host_id': hostId,
+      'host_name': hostName,
+      'recipient_id': recipientId,
+      'recipient_name': recipientName,
+      'code_type': codeType.toLowerCase(),
+      'code_used': codeUsed,
+      'is_free_invite': isFreeInvite || ticketPrice <= 0,
+      'ticket_price': (isFreeInvite || ticketPrice <= 0) ? 0 : ticketPrice,
+      'allow_refund': allowRefund,
+      'personal_message': personalMessage,
+      'status': 'Pending',
+    }).select('id').single();
+
+    final tierLabel = codeType.toUpperCase();
+    final priceNote = (isFreeInvite || ticketPrice <= 0)
+        ? 'Free Entry'
+        : 'Ticket: \$${ticketPrice % 1 == 0 ? ticketPrice.toInt() : ticketPrice.toStringAsFixed(2)}';
+    final codePart = codeUsed.isNotEmpty ? ' ($tierLabel: $codeUsed)' : ' ($tierLabel)';
+
+    await sendNotification(
+      recipientId: recipientId,
+      title: "You're Invited!",
+      message: "$hostName invited you to '$eventTitle'$codePart — $priceNote.",
+      type: "invitation",
+      eventId: eventId,
+      eventTitle: eventTitle,
+      requestId: inserted['id']?.toString(),
+      senderDisplayName: hostName,
+    );
+    return null;
+  }
+
+  /// Accepts an invitation via atomic RPC and notifies the host.
+  Future<Map<String, dynamic>> acceptEventInvitation(String invitationId) async {
+    final res = await client.rpc('accept_event_invitation', params: {
+      'p_invitation_id': invitationId,
+    });
+    final map = res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{'ok': false, 'error': 'Unexpected response.'};
+    if (map['ok'] == true) {
+      final hostId = (map['host_id'] ?? '').toString();
+      final eventId = (map['event_id'] ?? '').toString();
+      final eventTitle = (map['event_title'] ?? 'Event').toString();
+      final guestName = (map['guest_name'] ?? 'Guest').toString();
+      final paid = (map['paid_amount'] as num?)?.toDouble() ?? 0.0;
+      final payNote = paid > 0
+          ? ' (Paid \$${paid % 1 == 0 ? paid.toInt() : paid.toStringAsFixed(2)} via MARTIWOLLET)'
+          : ' (Free Invite)';
+      if (hostId.isNotEmpty) {
+        await sendNotification(
+          recipientId: hostId,
+          title: "Invitation Accepted",
+          message: "$guestName accepted your invitation to '$eventTitle'$payNote.",
+          type: "event",
+          eventId: eventId,
+          eventTitle: eventTitle,
+          senderDisplayName: guestName,
+        );
+      }
+    }
+    return map;
+  }
+
+  /// Declines a direct invitation via atomic RPC and notifies the host.
+  Future<bool> declineEventInvitation({
+    required String invitationId,
+    String? hostId,
+    String? eventId,
+    required String eventTitle,
+  }) async {
+    final res = await client.rpc('decline_event_invitation', params: {
+      'p_invitation_id': invitationId,
+    });
+    if (res == true && hostId != null && hostId.isNotEmpty) {
+      final guestName = await getDisplayName(currentUserId);
+      await sendNotification(
+        recipientId: hostId,
+        title: "Invitation Declined",
+        message: "$guestName declined your invitation to '$eventTitle'.",
+        type: "rejection",
+        eventId: eventId,
+        eventTitle: eventTitle,
+        senderDisplayName: guestName,
+      );
+    }
+    return res == true;
+  }
+
   /// Parses an ISO-8601 timestamp string or DateTime into local DateTime.
   static DateTime? parseTimestamp(dynamic value) {
     if (value == null) return null;

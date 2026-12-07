@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'request_details_screen.dart';
+import 'invite_guest_sheet.dart';
 import '../services/supabase_service.dart';
 
 class GuestsSheet extends StatefulWidget {
@@ -499,6 +500,36 @@ class _GuestsSheetState extends State<GuestsSheet> {
                           style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13),
                         ),
                       ],
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () {
+                      showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        backgroundColor: Colors.transparent,
+                        builder: (_) => InviteGuestSheet(event: widget.event),
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF00C9FF).withOpacity(0.16),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF00C9FF).withOpacity(0.45)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.person_add_alt_1_rounded, color: Color(0xFF00C9FF), size: 16),
+                          SizedBox(width: 5),
+                          Text(
+                            "Invite",
+                            style: TextStyle(color: Color(0xFF00C9FF), fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
