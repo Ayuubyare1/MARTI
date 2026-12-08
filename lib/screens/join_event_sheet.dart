@@ -1,12 +1,14 @@
 import 'dart:ui';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../services/notification_service.dart';
 import '../services/supabase_service.dart';
 import '../widgets/marti_wallet_dialogs.dart';
 import '../widgets/top_banner.dart';
 
 class JoinEventSheet extends StatefulWidget {
-  const JoinEventSheet({super.key});
+  final String? initialCode;
+  const JoinEventSheet({super.key, this.initialCode});
 
   @override
   State<JoinEventSheet> createState() => _JoinEventSheetState();
@@ -15,6 +17,15 @@ class JoinEventSheet extends StatefulWidget {
 class _JoinEventSheetState extends State<JoinEventSheet> {
   final TextEditingController _codeController = TextEditingController();
   bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialCode?.trim().toUpperCase() ?? '';
+    if (initial.isNotEmpty) {
+      _codeController.text = initial;
+    }
+  }
 
   void _submitCode() async {
     final String inputCode = _codeController.text.trim().toUpperCase();
@@ -37,6 +48,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
       final user = SupabaseService.instance.currentUser;
       final client = SupabaseService.instance.client;
       Map<String, dynamic>? matchedData;
+      String? referrerRequestId;
 
       // 1. Lookup event by access code, UUID, or personal referral sub-code via secure RPC
       //    (works for both Public and Private events regardless of RLS)
@@ -86,11 +98,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
 
             if (evt is Map) {
               matchedData = Map<String, dynamic>.from(evt);
-              try {
-                await client.rpc('increment_reinvited', params: {
-                  'p_request_id': referrerData['id'],
-                });
-              } catch (_) {}
+              referrerRequestId = referrerData['id']?.toString();
             }
           } else if (evt is Map) {
             matchedData = Map<String, dynamic>.from(evt);
@@ -424,7 +432,11 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
       try {
         final bool allowReferral = matchedData['allow_referral'] == true;
         final String privateCode = (matchedData['private_code'] ?? '').toString().toUpperCase();
-        final bool usedPrivateCode = (inputCode == privateCode && privateCode.isNotEmpty);
+        final bool usedPrivateCode =
+            referrerRequestId == null &&
+            !inputCode.startsWith('REF-') &&
+            inputCode == privateCode &&
+            privateCode.isNotEmpty;
 
         final int referralLimit = (matchedData['referral_limit'] as num?)?.toInt() ?? 2;
         final String uidStr = user?.id ?? 'GUEST';
@@ -451,6 +463,14 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           'tier_name': tierName,
         }).select('id').single();
 
+        if (referrerRequestId != null && referrerRequestId.isNotEmpty) {
+          try {
+            await client.rpc('increment_reinvited', params: {
+              'p_request_id': referrerRequestId,
+            });
+          } catch (_) {}
+        }
+
         final String tierKey = isVip ? 'vip' : (isPrv ? 'private' : 'regular');
 
         if (!requiresApproval && user != null) {
@@ -469,13 +489,12 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
 
         // Send real notification to event creator
         if (eventCreatorId.isNotEmpty) {
-          final String payNote = isPaidEvent ? " (Paid \$${ticketPrice.toStringAsFixed(ticketPrice % 1 == 0 ? 0 : 2)} via MARTIWOLLET)" : "";
           await SupabaseService.instance.sendNotification(
             recipientId: eventCreatorId,
-            title: requiresApproval ? "New Join Request" : "New Guest Joined",
+            title: requiresApproval ? "Join Request" : "New Guest",
             message: requiresApproval
-                ? "$applicantDisplayName requested to join your event '$eventTitle'$payNote."
-                : "$applicantDisplayName joined your event '$eventTitle'$payNote.",
+                ? "$applicantDisplayName requested to join '$eventTitle'."
+                : "$applicantDisplayName joined '$eventTitle'.",
             type: requiresApproval ? "request" : "event",
             eventId: docId,
             eventTitle: eventTitle,
@@ -483,6 +502,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
             senderDisplayName: applicantDisplayName,
           );
         }
+        NotificationService.instance.syncEventRemindersAndSchedule();
       } catch (_) {}
 
       if (!mounted) return;
@@ -890,6 +910,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 32.0),
               child: TextField(
                 controller: _codeController,
+                onChanged: (_) => setState(() {}),
                 textCapitalization: TextCapitalization.characters,
                 style: const TextStyle(
                   color: Colors.white, 
@@ -906,6 +927,15 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
                   ),
+                  suffixIcon: _codeController.text.isNotEmpty
+                      ? IconButton(
+                          icon: Icon(Icons.clear_rounded, color: Colors.white.withOpacity(0.55), size: 20),
+                          onPressed: () {
+                            _codeController.clear();
+                            setState(() {});
+                          },
+                        )
+                      : null,
                   filled: true,
                   fillColor: Colors.white.withOpacity(0.05),
                   border: OutlineInputBorder(

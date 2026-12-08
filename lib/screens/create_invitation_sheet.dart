@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import '../services/notification_service.dart';
 import '../services/supabase_service.dart';
 import '../widgets/top_banner.dart';
 
@@ -376,7 +377,7 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           'regular_public': _isPublic && _regularEnabled && _regularPublic,
           'private_public': _isPublic && _privateEnabled && _privatePublic,
           'requires_approval': _requiresApproval,
-          'allow_refund': _allowRefund,
+          'allow_refund': _isPaidEvent && _allowRefund,
           'allow_referral': _allowReferral,
           'referral_limit': _allowReferral ? _referralLimit : 0,
           'vip_enabled': _vipEnabled,
@@ -396,6 +397,13 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           'regular_price': _isPaidEvent ? regularPrice : '0',
           'private_price': _isPaidEvent ? privatePrice : '0',
         }).eq('id', widget.eventData!['id']);
+        try {
+          await SupabaseService.instance.client.rpc(
+            'clear_event_12h_reminders',
+            params: {'p_event_id': widget.eventData!['id']},
+          );
+        } catch (_) {}
+        NotificationService.instance.syncEventRemindersAndSchedule();
         if (mounted) {
           Navigator.pop(context);
           TopBanner.show(
@@ -422,7 +430,7 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           'regular_public': _isPublic && _regularEnabled && _regularPublic,
           'private_public': _isPublic && _privateEnabled && _privatePublic,
           'requires_approval': _requiresApproval,
-          'allow_refund': _allowRefund,
+          'allow_refund': _isPaidEvent && _allowRefund,
           'allow_referral': _allowReferral,
           'referral_limit': _allowReferral ? _referralLimit : 0,
           'vip_enabled': _vipEnabled,
@@ -453,6 +461,7 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           'status': 'Upcoming',
           'guests': 0,
         });
+        NotificationService.instance.syncEventRemindersAndSchedule();
         if (mounted) {
           Navigator.pop(context);
           TopBanner.show(
@@ -573,19 +582,6 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
 
                     // Event Pricing Section (Paid Event)
                     _buildPricingSection(),
-                    const SizedBox(height: 20),
-
-                    // Allow Refund Switch
-                    _buildToggleCard(
-                      title: "Allow Refund",
-                      subtitle: _allowRefund
-                          ? "Guests who leave on their own get an automatic refund to MARTIWOLLET."
-                          : "No self-refund when leaving (host removal still refunds automatically).",
-                      icon: Icons.currency_exchange_rounded,
-                      iconColor: const Color(0xFF10B981),
-                      value: _allowRefund,
-                      onChanged: (val) => setState(() => _allowRefund = val),
-                    ),
                     const SizedBox(height: 20),
 
                     // Guest Limit Section
@@ -1464,6 +1460,7 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                   onChanged: (val) {
                     setState(() {
                       _isPaidEvent = val;
+                      if (!val) _allowRefund = false;
                     });
                   },
                 ),
@@ -1690,6 +1687,144 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                       const SizedBox(height: 12),
                     ],
                   ],
+
+                  const SizedBox(height: 6),
+                  Divider(color: Colors.white.withOpacity(0.08), height: 1),
+                  const SizedBox(height: 16),
+
+                  // Integrated Refund Policy Subsection inside Paid Event
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        "Refund Policy",
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.75),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: (_allowRefund ? primaryColor : Colors.amber).withOpacity(0.16),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: (_allowRefund ? primaryColor : Colors.amber).withOpacity(0.45),
+                          ),
+                        ),
+                        child: Text(
+                          _allowRefund ? "REFUND ALLOWED" : "NO SELF-REFUND",
+                          style: TextStyle(
+                            color: _allowRefund ? primaryColor : Colors.amber,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: (_allowRefund ? primaryColor : Colors.white).withOpacity(_allowRefund ? 0.1 : 0.035),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: _allowRefund
+                            ? primaryColor.withOpacity(0.45)
+                            : Colors.white.withOpacity(0.1),
+                        width: _allowRefund ? 1.4 : 1.0,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(9),
+                              decoration: BoxDecoration(
+                                color: (_allowRefund ? primaryColor : Colors.amber).withOpacity(0.16),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                _allowRefund ? Icons.currency_exchange_rounded : Icons.money_off_rounded,
+                                color: _allowRefund ? primaryColor : Colors.amber,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    "Allow Refund",
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _allowRefund
+                                        ? "Guests who leave on their own get an automatic refund to MARTIWOLLET."
+                                        : "Guests who leave voluntarily won't be refunded.",
+                                    style: TextStyle(
+                                      color: Colors.white.withOpacity(0.6),
+                                      fontSize: 11.5,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Switch(
+                              value: _allowRefund,
+                              activeColor: primaryColor,
+                              onChanged: (val) => setState(() => _allowRefund = val),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.22),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.shield_outlined,
+                                color: (_allowRefund ? primaryColor : Colors.white54).withOpacity(0.85),
+                                size: 14,
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  _allowRefund
+                                      ? "100% of paid ticket amount returns to the guest's MARTIWOLLET on cancel or removal."
+                                      : "Host removal or decline still refunds guests to MARTIWOLLET automatically.",
+                                  style: TextStyle(
+                                    color: Colors.white.withOpacity(0.55),
+                                    fontSize: 10.5,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),

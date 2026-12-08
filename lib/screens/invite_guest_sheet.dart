@@ -19,7 +19,7 @@ class _InviteGuestSheetState extends State<InviteGuestSheet> {
   final TextEditingController _messageController = TextEditingController();
 
   List<Map<String, dynamic>> _users = [];
-  Map<String, dynamic>? _selectedUser;
+  final Map<String, Map<String, dynamic>> _selectedUsers = {};
   bool _loadingUsers = true;
   bool _sending = false;
   String _searchQuery = '';
@@ -132,21 +132,36 @@ class _InviteGuestSheetState extends State<InviteGuestSheet> {
   }
 
   List<Map<String, dynamic>> get _filteredUsers {
-    if (_searchQuery.isEmpty) return _users;
+    if (_searchQuery.isEmpty) return const [];
     return _users.where((u) {
       final name = (u['display_name'] ?? '').toString().toLowerCase();
       final uname = (u['username'] ?? '').toString().toLowerCase();
       final email = (u['email'] ?? '').toString().toLowerCase();
-      return name.contains(_searchQuery) || uname.contains(_searchQuery) || email.contains(_searchQuery);
+      final emailLocal = email.split('@').first;
+      return name.contains(_searchQuery) ||
+          uname.contains(_searchQuery) ||
+          (_searchQuery.contains('@')
+              ? email.contains(_searchQuery)
+              : (name.isEmpty && uname.isEmpty && emailLocal.contains(_searchQuery)));
     }).toList();
   }
 
+  String _userDisplayTitle(Map<String, dynamic> u) {
+    final dName = (u['display_name'] ?? '').toString().trim();
+    final uName = (u['username'] ?? '').toString().trim();
+    final email = (u['email'] ?? '').toString().trim();
+    if (dName.isNotEmpty) return dName;
+    if (uName.isNotEmpty) return uName;
+    if (email.isNotEmpty) return email;
+    return 'Guest';
+  }
+
   Future<void> _sendInvitation() async {
-    if (_selectedUser == null) {
+    if (_selectedUsers.isEmpty) {
       TopBanner.show(
         context,
-        title: "Select a Guest",
-        message: "Please search and select a user to invite.",
+        title: "Select Guests",
+        message: "Search by name and select at least one person to invite.",
         icon: Icons.person_search_rounded,
         color: Colors.amber,
       );
@@ -157,44 +172,77 @@ class _InviteGuestSheetState extends State<InviteGuestSheet> {
     final bool isFree = tierPrice <= 0 || _isFreeInvite;
     final double finalPrice = isFree ? 0.0 : tierPrice;
     final String selectedCode = _tierCode(_selectedTier);
-    final String recipientId = (_selectedUser!['id'] ?? '').toString();
-    final String recipientName = (_selectedUser!['display_name'] ?? _selectedUser!['username'] ?? 'Guest').toString().trim();
+    final String note = _messageController.text.trim();
+    final recipients = _selectedUsers.values.toList();
 
     setState(() => _sending = true);
 
+    int sentCount = 0;
+    final List<String> sentNames = [];
+    final List<String> errors = [];
+
     try {
-      final error = await SupabaseService.instance.sendEventInvitation(
-        event: widget.event,
-        recipientId: recipientId,
-        recipientName: recipientName,
-        codeType: _selectedTier,
-        codeUsed: selectedCode,
-        isFreeInvite: isFree,
-        ticketPrice: finalPrice,
-        personalMessage: _messageController.text.trim(),
-      );
+      for (final user in recipients) {
+        final String recipientId = (user['id'] ?? '').toString();
+        final String recipientName = _userDisplayTitle(user);
+
+        final error = await SupabaseService.instance.sendEventInvitation(
+          event: widget.event,
+          recipientId: recipientId,
+          recipientName: recipientName,
+          codeType: _selectedTier,
+          codeUsed: selectedCode,
+          isFreeInvite: isFree,
+          ticketPrice: finalPrice,
+          personalMessage: note,
+        );
+
+        if (error == null) {
+          sentCount++;
+          sentNames.add(recipientName);
+        } else {
+          errors.add(error);
+        }
+      }
 
       if (!mounted) return;
-      if (error != null) {
+
+      if (sentCount == 0) {
         TopBanner.show(
           context,
           title: "Cannot Send Invite",
-          message: error,
+          message: errors.join('\n'),
           icon: Icons.info_outline_rounded,
           color: Colors.amber,
         );
-        setState(() => _sending = false);
         return;
       }
 
+      final String priceLabel = isFree
+          ? 'Free'
+          : '\$${finalPrice % 1 == 0 ? finalPrice.toInt() : finalPrice.toStringAsFixed(2)}';
+
       Navigator.pop(context);
-      TopBanner.show(
-        context,
-        title: "Invitation Sent!",
-        message: "$recipientName received a ${_selectedTier.toUpperCase()} invitation${isFree ? ' (Free)' : ' (\$${finalPrice % 1 == 0 ? finalPrice.toInt() : finalPrice.toStringAsFixed(2)})'}.",
-        icon: Icons.send_rounded,
-        color: const Color(0xFF10B981),
-      );
+      if (errors.isEmpty) {
+        final String who = sentCount == 1
+            ? sentNames.first
+            : "$sentCount guests (${sentNames.take(2).join(', ')}${sentCount > 2 ? ', +${sentCount - 2}' : ''})";
+        TopBanner.show(
+          context,
+          title: sentCount == 1 ? "Invitation Sent!" : "Invitations Sent!",
+          message: "$who received a ${_selectedTier.toUpperCase()} invitation ($priceLabel).",
+          icon: Icons.send_rounded,
+          color: const Color(0xFF10B981),
+        );
+      } else {
+        TopBanner.show(
+          context,
+          title: "Sent $sentCount of ${recipients.length}",
+          message: "Skipped: ${errors.first}${errors.length > 1 ? ' (+${errors.length - 1} more)' : ''}",
+          icon: Icons.info_outline_rounded,
+          color: Colors.amber,
+        );
+      }
     } catch (e) {
       if (mounted) {
         TopBanner.show(
@@ -286,9 +334,43 @@ class _InviteGuestSheetState extends State<InviteGuestSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // 1. Search Guest
-                      const Text(
-                        "1. Choose Person to Invite",
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                      Row(
+                        children: [
+                          const Text(
+                            "1. Search & Select Guests",
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                          const Spacer(),
+                          if (_selectedUsers.isNotEmpty) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF00C9FF).withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                "${_selectedUsers.length} selected",
+                                style: const TextStyle(
+                                  color: Color(0xFF00C9FF),
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: () => setState(() => _selectedUsers.clear()),
+                              child: Text(
+                                "Clear",
+                                style: TextStyle(
+                                  color: Colors.white.withOpacity(0.6),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 10),
                       Container(
@@ -308,7 +390,7 @@ class _InviteGuestSheetState extends State<InviteGuestSheet> {
                                 controller: _searchController,
                                 style: const TextStyle(color: Colors.white, fontSize: 13.5),
                                 decoration: InputDecoration(
-                                  hintText: "Search name, @username, or email...",
+                                  hintText: "Type a letter or name to find guests...",
                                   hintStyle: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 13),
                                   border: InputBorder.none,
                                 ),
@@ -326,100 +408,151 @@ class _InviteGuestSheetState extends State<InviteGuestSheet> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 10),
 
-                      Container(
-                        constraints: const BoxConstraints(maxHeight: 190),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.03),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Colors.white.withOpacity(0.08)),
-                        ),
-                        child: _loadingUsers
-                            ? const Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Center(child: CircularProgressIndicator(color: Color(0xFF00C9FF))),
-                              )
-                            : filtered.isEmpty
-                                ? Padding(
-                                    padding: const EdgeInsets.all(20),
-                                    child: Center(
-                                      child: Text(
-                                        "No users found.",
-                                        style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13),
-                                      ),
+                      if (_selectedUsers.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: _selectedUsers.entries.map((entry) {
+                            final uid = entry.key;
+                            final title = _userDisplayTitle(entry.value);
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF00C9FF).withOpacity(0.16),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: const Color(0xFF00C9FF).withOpacity(0.5)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    title,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
                                     ),
-                                  )
-                                : ListView.separated(
-                                    shrinkWrap: true,
-                                    padding: const EdgeInsets.all(8),
-                                    itemCount: filtered.length,
-                                    separatorBuilder: (_, __) => const SizedBox(height: 6),
-                                    itemBuilder: (ctx, i) {
-                                      final u = filtered[i];
-                                      final isSelected = _selectedUser?['id'] == u['id'];
-                                      final dName = (u['display_name'] ?? '').toString().trim();
-                                      final uName = (u['username'] ?? '').toString().trim();
-                                      final email = (u['email'] ?? '').toString().trim();
-                                      final title = dName.isNotEmpty ? dName : (uName.isNotEmpty ? uName : email);
+                                  ),
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => setState(() => _selectedUsers.remove(uid)),
+                                    child: const Icon(Icons.close_rounded, color: Color(0xFF00C9FF), size: 15),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
 
-                                      return GestureDetector(
-                                        onTap: () => setState(() => _selectedUser = u),
-                                        child: AnimatedContainer(
-                                          duration: const Duration(milliseconds: 180),
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                          decoration: BoxDecoration(
-                                            color: isSelected
-                                                ? const Color(0xFF00C9FF).withOpacity(0.16)
-                                                : Colors.white.withOpacity(0.03),
-                                            borderRadius: BorderRadius.circular(12),
-                                            border: Border.all(
+                      if (_searchQuery.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 200),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.03),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.white.withOpacity(0.08)),
+                          ),
+                          child: _loadingUsers
+                              ? const Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child: Center(child: CircularProgressIndicator(color: Color(0xFF00C9FF))),
+                                )
+                              : filtered.isEmpty
+                                  ? Padding(
+                                      padding: const EdgeInsets.all(20),
+                                      child: Center(
+                                        child: Text(
+                                          "No matching users found.",
+                                          style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13),
+                                        ),
+                                      ),
+                                    )
+                                  : ListView.separated(
+                                      shrinkWrap: true,
+                                      padding: const EdgeInsets.all(8),
+                                      itemCount: filtered.length,
+                                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                                      itemBuilder: (ctx, i) {
+                                        final u = filtered[i];
+                                        final uid = (u['id'] ?? '').toString();
+                                        final isSelected = _selectedUsers.containsKey(uid);
+                                        final uName = (u['username'] ?? '').toString().trim();
+                                        final email = (u['email'] ?? '').toString().trim();
+                                        final title = _userDisplayTitle(u);
+
+                                        return GestureDetector(
+                                          onTap: () {
+                                            setState(() {
+                                              if (isSelected) {
+                                                _selectedUsers.remove(uid);
+                                              } else {
+                                                _selectedUsers[uid] = u;
+                                              }
+                                            });
+                                          },
+                                          child: AnimatedContainer(
+                                            duration: const Duration(milliseconds: 180),
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                            decoration: BoxDecoration(
                                               color: isSelected
-                                                  ? const Color(0xFF00C9FF)
-                                                  : Colors.transparent,
+                                                  ? const Color(0xFF00C9FF).withOpacity(0.16)
+                                                  : Colors.white.withOpacity(0.03),
+                                              borderRadius: BorderRadius.circular(12),
+                                              border: Border.all(
+                                                color: isSelected
+                                                    ? const Color(0xFF00C9FF)
+                                                    : Colors.transparent,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                CircleAvatar(
+                                                  radius: 17,
+                                                  backgroundColor: isSelected
+                                                      ? const Color(0xFF00C9FF)
+                                                      : const Color(0xFF6366F1).withOpacity(0.25),
+                                                  child: Text(
+                                                    title.isNotEmpty ? title[0].toUpperCase() : 'U',
+                                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(
+                                                        title,
+                                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                      Text(
+                                                        uName.isNotEmpty ? "@$uName" : email,
+                                                        style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11.5),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Icon(
+                                                  isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                                  color: isSelected ? const Color(0xFF00C9FF) : Colors.white.withOpacity(0.3),
+                                                  size: 20,
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                          child: Row(
-                                            children: [
-                                              CircleAvatar(
-                                                radius: 17,
-                                                backgroundColor: isSelected
-                                                    ? const Color(0xFF00C9FF)
-                                                    : const Color(0xFF6366F1).withOpacity(0.25),
-                                                child: Text(
-                                                  title.isNotEmpty ? title[0].toUpperCase() : 'U',
-                                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 10),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      title,
-                                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                    ),
-                                                    Text(
-                                                      uName.isNotEmpty ? "@$uName" : email,
-                                                      style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11.5),
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              if (isSelected)
-                                                const Icon(Icons.check_circle_rounded, color: Color(0xFF00C9FF), size: 20),
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                      ),
+                                        );
+                                      },
+                                    ),
+                        ),
+                      ],
 
                       const SizedBox(height: 20),
 
@@ -582,7 +715,11 @@ class _InviteGuestSheetState extends State<InviteGuestSheet> {
                           )
                         : const Icon(Icons.send_rounded, color: Colors.white, size: 20),
                     label: Text(
-                      _sending ? "Sending..." : "Send Invitation",
+                      _sending
+                          ? "Sending..."
+                          : _selectedUsers.length > 1
+                              ? "Send Invitations (${_selectedUsers.length})"
+                              : "Send Invitation",
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16),
                     ),
                     style: ElevatedButton.styleFrom(

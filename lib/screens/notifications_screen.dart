@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../services/notification_service.dart';
 import '../services/supabase_service.dart';
 import '../widgets/marti_wallet_dialogs.dart';
 import '../widgets/top_banner.dart';
@@ -27,13 +28,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return "${dt.day}/${dt.month}/${dt.year}";
   }
 
-  void _acceptRequest(String requestId, String eventId, String applicantId, String applicantName, String eventTitle) async {
+  void _acceptRequest(String requestId, String eventId, String applicantId, String applicantName, String eventTitle, {String tier = ''}) async {
     try {
       await SupabaseService.instance.acceptRequest(
         requestId: requestId,
         eventId: eventId,
         applicantId: applicantId,
         eventTitle: eventTitle,
+        tier: tier,
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -120,6 +122,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final res = await SupabaseService.instance.acceptEventInvitation(invId);
       if (!mounted) return;
       if (res['ok'] == true) {
+        NotificationService.instance.syncEventRemindersAndSchedule();
         TopBanner.show(
           context,
           title: "Invitation Accepted!",
@@ -254,20 +257,41 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         ),
                       ),
                       if (user != null)
-                        GestureDetector(
-                          onTap: () => _clearAllNotifications(user.id),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.06),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.white.withOpacity(0.1)),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GestureDetector(
+                              onTap: () => NotificationService.instance.markAllAsRead(user.id),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF00C9FF).withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: const Color(0xFF00C9FF).withOpacity(0.35)),
+                                ),
+                                child: const Text(
+                                  "Mark Read",
+                                  style: TextStyle(color: Color(0xFF00C9FF), fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                              ),
                             ),
-                            child: const Text(
-                              "Clear All",
-                              style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: () => _clearAllNotifications(user.id),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.06),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: Colors.white.withOpacity(0.1)),
+                                ),
+                                child: const Text(
+                                  "Clear All",
+                                  style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                     ],
                   ),
@@ -306,7 +330,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               .eq('creator_id', user.id),
                           builder: (context, myEventsSnap) {
                             final myEventsDocs = myEventsSnap.data ?? [];
-                            final myEventIds = myEventsDocs.map((e) => (e['id'] ?? '').toString()).toSet();
+                            final myEventsById = {
+                              for (final e in myEventsDocs) (e['id'] ?? '').toString(): e,
+                            };
+                            final myEventIds = myEventsById.keys.toSet();
                             final myEventTitles = myEventsDocs.map((e) => (e['title'] ?? '').toString().toLowerCase()).toSet();
 
                             return StreamBuilder<List<Map<String, dynamic>>>(
@@ -381,16 +408,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
                                         for (var data in myPendingRequests) {
                                           final String applicantName = (data['applicant_display_name'] ?? '').toString().trim();
+                                          final String rEventId = (data['event_id'] ?? '').toString();
+                                          final evt = myEventsById[rEventId];
+                                          final String codeUsed = (data['code_used'] ?? '').toString();
+                                          final String codeType = SupabaseService.resolveCodeTier(
+                                            codeUsed: codeUsed,
+                                            tierName: data['tier_name']?.toString(),
+                                            vipCode: evt?['vip_code']?.toString(),
+                                            regularCode: evt?['regular_code']?.toString(),
+                                            privateCode: evt?['private_code']?.toString(),
+                                          );
 
                                           items.add({
                                             'isInvitationItem': false,
                                             'isRequestItem': true,
                                             'id': (data['id'] ?? '').toString(),
-                                            'eventId': (data['event_id'] ?? '').toString(),
+                                            'eventId': rEventId,
                                             'eventTitle': data['event_title'] ?? 'Event',
                                             'applicantId': (data['applicant_id'] ?? '').toString(),
                                             'applicantName': applicantName.isNotEmpty ? applicantName : 'Guest User',
-                                            'codeUsed': data['code_used'] ?? '',
+                                            'codeUsed': codeUsed,
+                                            'codeType': codeType,
                                             'timestamp': SupabaseService.parseTimestamp(data['created_at']),
                                           });
                                         }
@@ -536,12 +574,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final String eventTitle = (item['eventTitle'] ?? 'Event').toString();
     final String eventDate = (item['eventDate'] ?? '').toString();
     final String eventTime = (item['eventTime'] ?? '').toString();
-    final String eventLocation = (item['eventLocation'] ?? '').toString();
     final String codeType = (item['codeType'] ?? 'regular').toString().toUpperCase();
-    final String codeUsed = (item['codeUsed'] ?? '').toString();
     final bool isFree = item['isFreeInvite'] == true;
     final double ticketPrice = (item['ticketPrice'] as num?)?.toDouble() ?? 0.0;
-    final bool allowRefund = item['allowRefund'] == true;
     final String personalMsg = (item['personalMessage'] ?? '').toString().trim();
 
     final Color tierColor = codeType == 'VIP'
@@ -595,13 +630,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               ],
             ),
           ),
-          if (eventDate.isNotEmpty || eventLocation.isNotEmpty) ...[
-            const SizedBox(height: 6),
+          if (eventDate.isNotEmpty) ...[
+            const SizedBox(height: 5),
             Text(
-              [
-                if (eventDate.isNotEmpty) (eventTime.isNotEmpty ? "$eventDate • $eventTime" : eventDate),
-                if (eventLocation.isNotEmpty) eventLocation,
-              ].join("  •  "),
+              eventTime.isNotEmpty ? "$eventDate • $eventTime" : eventDate,
               style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 12),
             ),
           ],
@@ -617,7 +649,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  codeUsed.isNotEmpty ? "$codeType • $codeUsed" : "$codeType Access",
+                  codeType,
                   style: TextStyle(color: tierColor, fontSize: 11.5, fontWeight: FontWeight.w800),
                 ),
               ),
@@ -628,23 +660,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  (isFree || ticketPrice <= 0) ? "Free Entry" : "Ticket: \$$fmtPrice",
+                  (isFree || ticketPrice <= 0) ? "Free" : "\$$fmtPrice",
                   style: TextStyle(
                     color: (isFree || ticketPrice <= 0) ? const Color(0xFF10B981) : Colors.amber,
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
                   ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  allowRefund ? "Refund Allowed" : "No Self-Refund",
-                  style: TextStyle(color: Colors.white.withOpacity(0.75), fontSize: 11, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -653,6 +674,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             const SizedBox(height: 8),
             Text(
               '"$personalMsg"',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(color: Colors.white.withOpacity(0.75), fontSize: 12.5, fontStyle: FontStyle.italic),
             ),
           ],
@@ -735,7 +758,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: const Text(
-                            "⏳ Join Request",
+                            "Join Request",
                             style: TextStyle(color: Color(0xFFFDBB2D), fontSize: 11, fontWeight: FontWeight.bold),
                           ),
                         ),
@@ -780,6 +803,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     item['applicantId'],
                     item['applicantName'],
                     item['eventTitle'],
+                    tier: (item['codeType'] ?? '').toString().toLowerCase(),
                   ),
                   icon: const Icon(Icons.check_circle_rounded, size: 18, color: Colors.white),
                   label: const Text("Accept", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
@@ -820,14 +844,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget _buildNotificationCard(Map<String, dynamic> item) {
     final String timeStr = _formatTimestamp(item['timestamp'] as DateTime?);
     final String type = item['type'] ?? 'system';
+    final bool isUnread = item['read'] != true;
 
     IconData icon = Icons.notifications;
     Color color = const Color(0xFF6366F1);
 
-    if (type == 'approval') {
+    if (type == 'reminder_12h') {
+      icon = Icons.alarm_on_rounded;
+      color = const Color(0xFFF59E0B);
+    } else if (type == 'host_update') {
+      icon = Icons.campaign_rounded;
+      color = const Color(0xFF00C9FF);
+    } else if (type == 'approval') {
       icon = Icons.check_circle_rounded;
       color = Colors.green;
-    } else if (type == 'rejection') {
+    } else if (type == 'rejection' || type == 'removal') {
       icon = Icons.cancel_rounded;
       color = const Color(0xFFFC466B);
     } else if (type == 'event') {
@@ -840,63 +871,93 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       direction: DismissDirection.endToStart,
       onDismissed: (_) => _deleteNotification(item['id']),
       background: Container(
-        margin: const EdgeInsets.only(bottom: 16),
+        margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
           color: Colors.red.withOpacity(0.8),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
         ),
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 24),
-        child: const Icon(Icons.delete_outline, color: Colors.white, size: 26),
+        child: const Icon(Icons.delete_outline, color: Colors.white, size: 24),
       ),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.03),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withOpacity(0.06)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.15),
-                shape: BoxShape.circle,
+      child: GestureDetector(
+        onTap: () {
+          if (isUnread) {
+            NotificationService.instance.markAsRead((item['id'] ?? '').toString());
+          }
+        },
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            color: isUnread
+                ? color.withOpacity(0.09)
+                : Colors.white.withOpacity(0.03),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isUnread
+                  ? color.withOpacity(0.35)
+                  : Colors.white.withOpacity(0.06),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.16),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 20),
               ),
-              child: Icon(icon, color: color, size: 22),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        item['title'],
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                      ),
-                      Text(timeStr, style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12)),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    item['message'],
-                    style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 13, height: 1.4),
-                  ),
-                ],
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (isUnread) ...[
+                          Container(
+                            width: 7,
+                            height: 7,
+                            margin: const EdgeInsets.only(right: 6),
+                            decoration: BoxDecoration(
+                              color: color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                        Expanded(
+                          child: Text(
+                            item['title'],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(timeStr, style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 11.5)),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      item['message'],
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.white.withOpacity(0.75), fontSize: 13, height: 1.35),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            IconButton(
-              icon: Icon(Icons.close, color: Colors.white.withOpacity(0.2), size: 18),
-              onPressed: () => _deleteNotification(item['id']),
-              visualDensity: VisualDensity.compact,
-            ),
-          ],
+              IconButton(
+                icon: Icon(Icons.close, color: Colors.white.withOpacity(0.22), size: 17),
+                onPressed: () => _deleteNotification(item['id']),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
         ),
       ),
     );

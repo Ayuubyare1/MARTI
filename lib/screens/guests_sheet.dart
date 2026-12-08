@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'request_details_screen.dart';
 import 'invite_guest_sheet.dart';
 import '../services/supabase_service.dart';
+import '../widgets/notify_guests_sheet.dart';
 
 class GuestsSheet extends StatefulWidget {
   final Map<String, dynamic> event;
@@ -23,6 +24,7 @@ class _GuestsSheetState extends State<GuestsSheet> {
   bool _isLoadingRealData = true;
 
   final List<Map<String, dynamic>> _guests = [];
+  final Set<String> _expandedInviterIds = <String>{};
 
   @override
   void initState() {
@@ -31,11 +33,11 @@ class _GuestsSheetState extends State<GuestsSheet> {
   }
 
   void _listenToRealRequests() {
-    final eventId = widget.event['id'];
-    final eventTitle = widget.event['title'];
-    final vipCode = widget.event['vipCode'];
-    final regularCode = widget.event['regularCode'];
-    final privateCode = widget.event['privateCode'];
+    final eventId = widget.event['id']?.toString();
+    final eventTitle = widget.event['title']?.toString();
+    final vipCode = (widget.event['vipCode'] ?? '').toString().trim();
+    final regularCode = (widget.event['regularCode'] ?? '').toString().trim();
+    final privateCode = (widget.event['privateCode'] ?? '').toString().trim();
 
     setState(() { _isLoadingRealData = true; });
 
@@ -43,42 +45,86 @@ class _GuestsSheetState extends State<GuestsSheet> {
         .from('requests')
         .stream(primaryKey: ['id'])
         .listen((rows) {
-      final List<Map<String, dynamic>> realList = [];
+      final List<Map<String, dynamic>> matchedGuests = [];
+      final Set<String> allRefCodes = <String>{};
 
       for (var data in rows) {
         final String docEventId = (data['event_id'] ?? '').toString();
         final String docEventTitle = (data['event_title'] ?? '').toString();
-        final String codeUsed = (data['code_used'] ?? '').toString();
+        final String codeUsed = (data['code_used'] ?? '').toString().trim();
 
-        final bool isMatch = (eventId != null && docEventId == eventId) ||
-            (eventTitle != null && docEventTitle.toLowerCase() == eventTitle.toString().toLowerCase()) ||
-            (vipCode != null && codeUsed == vipCode) ||
-            (regularCode != null && codeUsed == regularCode) ||
-            (privateCode != null && codeUsed == privateCode);
+        final bool isMatch = (eventId != null && eventId.isNotEmpty && docEventId == eventId) ||
+            (eventTitle != null && eventTitle.isNotEmpty && docEventTitle.toLowerCase() == eventTitle.toLowerCase()) ||
+            (vipCode.isNotEmpty && codeUsed.toUpperCase() == vipCode.toUpperCase()) ||
+            (regularCode.isNotEmpty && codeUsed.toUpperCase() == regularCode.toUpperCase()) ||
+            (privateCode.isNotEmpty && codeUsed.toUpperCase() == privateCode.toUpperCase());
 
         if (isMatch) {
+          final String status = data['status'] == 'Accepted'
+              ? 'Confirmed'
+              : (data['status'] == 'Rejected' ? 'Rejected' : 'Pending');
+          if (status == 'Rejected') continue;
+
           final String rawName = (data['applicant_display_name'] ?? '').toString().trim();
           final String name = rawName.isNotEmpty ? rawName : 'Guest User';
-          final String status = data['status'] == 'Accepted' ? 'Confirmed' : (data['status'] == 'Rejected' ? 'Rejected' : 'Pending');
-          final String codeType = codeUsed.contains('VIP')
-              ? 'VIP'
-              : (codeUsed.contains('PRV') ? 'Private' : 'Regular');
-
-          if (status != 'Rejected') {
-            realList.add({
-              "docId": data['id'],
-              "name": name,
-              "code": codeType,
-              "status": status,
-              "scanned": data['is_scanned'] == true,
-              "applicantId": data['applicant_id'],
-              "eventId": docEventId,
-              "reinvited": data['reinvited'] ?? 0,
-              "reinviteLimit": data['reinvite_limit'] ?? 2,
-              "reinviteStopped": data['reinvite_stopped'] ?? false,
-            });
+          final String personalRefUp = (data['personal_referral_code'] ?? '').toString().trim().toUpperCase();
+          if (personalRefUp.isNotEmpty) {
+            allRefCodes.add(personalRefUp);
           }
+
+          final String codeType = SupabaseService.resolveCodeTier(
+            codeUsed: codeUsed,
+            tierName: data['tier_name']?.toString(),
+            vipCode: vipCode,
+            regularCode: regularCode,
+            privateCode: privateCode,
+          );
+
+          matchedGuests.add({
+            "docId": data['id'],
+            "name": name,
+            "code": codeType,
+            "codeUsed": codeUsed,
+            "personalReferralCode": personalRefUp,
+            "status": status,
+            "scanned": data['is_scanned'] == true,
+            "applicantId": data['applicant_id'],
+            "eventId": docEventId,
+            "reinvited": data['reinvited'] ?? 0,
+            "reinviteLimit": data['reinvite_limit'] ?? 2,
+            "reinviteStopped": data['reinvite_stopped'] ?? false,
+          });
         }
+      }
+
+      // Separate guests who joined via a REF-... sub-code into dropdowns under their inviter
+      final Map<String, List<Map<String, dynamic>>> childrenByRefCode = <String, List<Map<String, dynamic>>>{};
+      final List<Map<String, dynamic>> topLevelList = [];
+
+      for (final g in matchedGuests) {
+        final String usedUp = (g['codeUsed'] ?? '').toString().trim().toUpperCase();
+        final bool isChild = usedUp.startsWith('REF-') || (usedUp.isNotEmpty && allRefCodes.contains(usedUp));
+        if (isChild && allRefCodes.contains(usedUp)) {
+          childrenByRefCode.putIfAbsent(usedUp, () => []).add(g);
+        } else {
+          topLevelList.add(g);
+        }
+      }
+
+      final List<Map<String, dynamic>> realList = [];
+      for (final g in topLevelList) {
+        final String usedUp = (g['codeUsed'] ?? '').toString().trim().toUpperCase();
+        final String pRef = (g['personalReferralCode'] ?? '').toString().trim().toUpperCase();
+        final bool joinedViaRef = usedUp.startsWith('REF-');
+        final List<Map<String, dynamic>> children = pRef.isNotEmpty ? (childrenByRefCode[pRef] ?? []) : [];
+
+        realList.add({
+          ...g,
+          // People who joined via REF-... MUST NOT have re-invite capability
+          "canReinvite": !joinedViaRef && pRef.isNotEmpty,
+          "reinvitedGuests": children,
+          "reinvited": children.length,
+        });
       }
 
       if (mounted) {
@@ -109,6 +155,7 @@ class _GuestsSheetState extends State<GuestsSheet> {
           eventId: targetEventId,
           applicantId: guest['applicantId']?.toString(),
           eventTitle: eventTitle,
+          tier: (guest['code'] ?? '').toString().toLowerCase(),
         );
       } catch (_) {}
     }
@@ -182,15 +229,24 @@ class _GuestsSheetState extends State<GuestsSheet> {
     if (_filter == "All") {
       result = _guests;
     } else if (_filter == "Requests") {
-      result = _guests.where((g) => g['status'] == 'Pending').toList();
+      result = _guests.where((g) {
+        if (g['status'] == 'Pending') return true;
+        final children = (g['reinvitedGuests'] as List<Map<String, dynamic>>?) ?? [];
+        return children.any((c) => c['status'] == 'Pending');
+      }).toList();
     } else {
       result = _guests.where((g) => g['code'] == _filter).toList();
     }
-    
+
     if (_searchQuery.isNotEmpty) {
-      result = result.where((g) => g['name'].toLowerCase().contains(_searchQuery.toLowerCase())).toList();
+      final q = _searchQuery.toLowerCase();
+      result = result.where((g) {
+        if (g['name'].toString().toLowerCase().contains(q)) return true;
+        final children = (g['reinvitedGuests'] as List<Map<String, dynamic>>?) ?? [];
+        return children.any((c) => c['name'].toString().toLowerCase().contains(q));
+      }).toList();
     }
-    
+
     return result;
   }
 
@@ -504,6 +560,35 @@ class _GuestsSheetState extends State<GuestsSheet> {
                   ),
                   GestureDetector(
                     onTap: () {
+                      NotifyGuestsSheet.show(
+                        context,
+                        eventId: (widget.event['id'] ?? '').toString(),
+                        eventTitle: (widget.event['title'] ?? 'Event').toString(),
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6366F1).withOpacity(0.18),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF6366F1).withOpacity(0.45)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.campaign_rounded, color: Color(0xFF6366F1), size: 16),
+                          SizedBox(width: 5),
+                          Text(
+                            "Notify",
+                            style: TextStyle(color: Color(0xFF6366F1), fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () {
                       showModalBottomSheet(
                         context: context,
                         isScrollControlled: true,
@@ -540,10 +625,14 @@ class _GuestsSheetState extends State<GuestsSheet> {
             // ── Stats Panel ──
             Builder(
               builder: (context) {
-                final totalGuests = _guests.length;
-                final attended = _guests.where((g) => g['scanned'] == true).length;
-                final pending = _guests.where((g) => g['status'] == 'Pending').length;
-                final vipCount = _guests.where((g) => g['code'] == 'VIP').length;
+                final allGuestsFlat = <Map<String, dynamic>>[
+                  ..._guests,
+                  for (final g in _guests) ...((g['reinvitedGuests'] as List<Map<String, dynamic>>?) ?? []),
+                ];
+                final totalGuests = allGuestsFlat.length;
+                final attended = allGuestsFlat.where((g) => g['scanned'] == true).length;
+                final pending = allGuestsFlat.where((g) => g['status'] == 'Pending').length;
+                final vipCount = allGuestsFlat.where((g) => g['code'] == 'VIP').length;
 
                 return Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24.0),
@@ -695,7 +784,11 @@ class _GuestsSheetState extends State<GuestsSheet> {
                       separatorBuilder: (_, __) => const SizedBox(height: 12),
                       itemBuilder: (context, i) {
                         final guest = _filtered[i];
-                        final isPrivate = guest['code'] == 'Private';
+                        final bool canReinvite = guest['canReinvite'] == true;
+                        final List<Map<String, dynamic>> reinvitedChildren =
+                            (guest['reinvitedGuests'] as List<Map<String, dynamic>>?) ?? [];
+                        final String guestDocId = (guest['docId'] ?? '').toString();
+                        final bool isExpanded = _expandedInviterIds.contains(guestDocId);
                         final isScanned = guest['scanned'] == true;
                         final cColor = _codeColor(guest['code']);
 
@@ -713,175 +806,79 @@ class _GuestsSheetState extends State<GuestsSheet> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Stack(
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 22,
-                                        backgroundColor: cColor.withOpacity(0.2),
-                                        child: Text(
-                                          guest['name'][0],
-                                          style: TextStyle(color: cColor, fontWeight: FontWeight.bold, fontSize: 18),
-                                        ),
-                                      ),
-                                      if (isScanned)
-                                        Positioned(
-                                          right: 0, bottom: 0,
-                                          child: Container(
-                                            width: 14, height: 14,
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFF92FE9D),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(color: const Color(0xFF16161D), width: 2),
-                                            ),
-                                            child: const Icon(Icons.check, size: 8, color: Colors.black),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Text(
-                                              guest['name'],
-                                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                                            ),
-                                            if (isScanned) ...[
-                                              const SizedBox(width: 6),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(0xFF92FE9D).withOpacity(0.15),
-                                                  borderRadius: BorderRadius.circular(6),
-                                                ),
-                                                child: const Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    Icon(Icons.qr_code_scanner, size: 10, color: Color(0xFF92FE9D)),
-                                                    SizedBox(width: 3),
-                                                    Text("At Venue", style: TextStyle(color: Color(0xFF92FE9D), fontSize: 10, fontWeight: FontWeight.bold)),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Row(
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: cColor.withOpacity(0.15),
-                                                borderRadius: BorderRadius.circular(8),
-                                              ),
-                                              child: Text(guest['code'], style: TextStyle(color: cColor, fontSize: 11, fontWeight: FontWeight.bold)),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: guest['status'] == 'Confirmed'
-                                                    ? const Color(0xFF92FE9D).withOpacity(0.15)
-                                                    : Colors.orange.withOpacity(0.15),
-                                                borderRadius: BorderRadius.circular(8),
-                                              ),
-                                              child: Text(
-                                                guest['status'],
-                                                style: TextStyle(
-                                                  color: guest['status'] == 'Confirmed' ? const Color(0xFF92FE9D) : Colors.orange,
-                                                  fontSize: 11, fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-
-                                  // Actions
-                                  if (guest['status'] == 'Pending')
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        // Accept Button
-                                        GestureDetector(
-                                          onTap: () => _acceptGuest(guest),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFF92FE9D).withOpacity(0.18),
-                                              borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(color: const Color(0xFF92FE9D).withOpacity(0.4)),
-                                            ),
-                                            child: const Row(
-                                              children: [
-                                                Icon(Icons.check_circle_rounded, color: Color(0xFF92FE9D), size: 16),
-                                                SizedBox(width: 4),
-                                                Text("Accept", style: TextStyle(color: Color(0xFF92FE9D), fontSize: 11, fontWeight: FontWeight.bold)),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        // Reject Button
-                                        GestureDetector(
-                                          onTap: () => _rejectGuest(guest),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFFC466B).withOpacity(0.18),
-                                              borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(color: const Color(0xFFFC466B).withOpacity(0.4)),
-                                            ),
-                                            child: const Row(
-                                              children: [
-                                                Icon(Icons.cancel_rounded, color: Color(0xFFFC466B), size: 16),
-                                                SizedBox(width: 4),
-                                                Text("Reject", style: TextStyle(color: Color(0xFFFC466B), fontSize: 11, fontWeight: FontWeight.bold)),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  else
-                                    GestureDetector(
-                                      onTap: () => _confirmRemove(guest),
-                                      child: Tooltip(
-                                        message: isScanned ? "Already at venue — cannot remove" : "Remove guest",
-                                        child: Container(
-                                          padding: const EdgeInsets.all(8),
-                                          decoration: BoxDecoration(
-                                            color: isScanned
-                                                ? Colors.white.withOpacity(0.04)
-                                                : Colors.red.withOpacity(0.12),
-                                            borderRadius: BorderRadius.circular(12),
-                                            border: Border.all(
-                                              color: isScanned
-                                                  ? Colors.white.withOpacity(0.08)
-                                                  : Colors.red.withOpacity(0.3),
-                                            ),
-                                          ),
-                                          child: Icon(
-                                            Icons.person_remove_outlined,
-                                            color: isScanned ? Colors.white.withOpacity(0.2) : Colors.red.shade400,
-                                            size: 18,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: canReinvite
+                                    ? () {
+                                        setState(() {
+                                          if (isExpanded) {
+                                            _expandedInviterIds.remove(guestDocId);
+                                          } else {
+                                            _expandedInviterIds.add(guestDocId);
+                                          }
+                                        });
+                                      }
+                                    : null,
+                                child: _buildGuestHeaderRow(guest, cColor, isScanned, canReinvite: canReinvite, reinvitedCount: reinvitedChildren.length, isExpanded: isExpanded),
                               ),
 
-                              // Private code re-invite controls
-                              if (isPrivate) ...[
+                              // Collapsible Drop-down for re-invited guests (hidden until inviter is tapped!)
+                              if (canReinvite && isExpanded) ...[
+                                const SizedBox(height: 12),
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFC466B).withOpacity(0.06),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: const Color(0xFFFC466B).withOpacity(0.22)),
+                                  ),
+                                  child: reinvitedChildren.isEmpty
+                                      ? Padding(
+                                          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                                          child: Text(
+                                            "No re-invited guests yet.",
+                                            style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12),
+                                          ),
+                                        )
+                                      : Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Padding(
+                                              padding: const EdgeInsets.only(bottom: 8, left: 4),
+                                              child: Text(
+                                                "Re-invited by ${guest['name']} (${reinvitedChildren.length})",
+                                                style: const TextStyle(
+                                                  color: Color(0xFFFC466B),
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                            ...reinvitedChildren.map((child) {
+                                              final childScanned = child['scanned'] == true;
+                                              return Container(
+                                                margin: const EdgeInsets.only(bottom: 8),
+                                                padding: const EdgeInsets.all(10),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white.withOpacity(0.04),
+                                                  borderRadius: BorderRadius.circular(12),
+                                                  border: Border.all(color: Colors.white.withOpacity(0.07)),
+                                                ),
+                                                child: _buildGuestHeaderRow(
+                                                  child,
+                                                  const Color(0xFFFC466B),
+                                                  childScanned,
+                                                  compact: true,
+                                                ),
+                                              );
+                                            }),
+                                          ],
+                                        ),
+                                ),
+                              ],
+
+                              // Private code re-invite controls (only for direct Private Code holders, never REF-... joiners)
+                              if (canReinvite) ...[
                                 const SizedBox(height: 12),
                                 Divider(color: Colors.white.withOpacity(0.07)),
                                 const SizedBox(height: 8),
@@ -896,7 +893,7 @@ class _GuestsSheetState extends State<GuestsSheet> {
                                         Text(
                                           guest['reinviteStopped'] == true
                                               ? "Stopped"
-                                              : "${guest['reinvited']}/${guest['reinviteLimit']} used",
+                                              : "${reinvitedChildren.length}/${guest['reinviteLimit']} used",
                                           style: TextStyle(
                                             color: guest['reinviteStopped'] == true ? Colors.red.shade300 : const Color(0xFFFC466B),
                                             fontWeight: FontWeight.bold, fontSize: 13,
@@ -927,13 +924,22 @@ class _GuestsSheetState extends State<GuestsSheet> {
                                           ),
                                         const SizedBox(width: 8),
                                         GestureDetector(
-                                          onTap: () {
+                                          onTap: () async {
+                                            final bool newStopped = !(guest['reinviteStopped'] == true);
                                             setState(() {
-                                              final idx = _guests.indexWhere((g) => g['name'] == guest['name']);
+                                              final idx = _guests.indexWhere((g) => g['docId'] == guest['docId']);
                                               if (idx != -1) {
-                                                _guests[idx]['reinviteStopped'] = !(_guests[idx]['reinviteStopped'] as bool);
+                                                _guests[idx]['reinviteStopped'] = newStopped;
                                               }
                                             });
+                                            if (guest['docId'] != null) {
+                                              try {
+                                                await SupabaseService.instance.client
+                                                    .from('requests')
+                                                    .update({'reinvite_stopped': newStopped})
+                                                    .eq('id', guest['docId']);
+                                              } catch (_) {}
+                                            }
                                           },
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -984,6 +990,215 @@ class _GuestsSheetState extends State<GuestsSheet> {
     );
   }
 
+  Widget _buildGuestHeaderRow(
+    Map<String, dynamic> guest,
+    Color cColor,
+    bool isScanned, {
+    bool canReinvite = false,
+    int reinvitedCount = 0,
+    bool isExpanded = false,
+    bool compact = false,
+  }) {
+    final String nameStr = (guest['name'] ?? 'G').toString();
+    final String initial = nameStr.isNotEmpty ? nameStr[0].toUpperCase() : 'G';
+    return Row(
+      children: [
+        Stack(
+          children: [
+            CircleAvatar(
+              radius: compact ? 17 : 22,
+              backgroundColor: cColor.withOpacity(0.2),
+              child: Text(
+                initial,
+                style: TextStyle(color: cColor, fontWeight: FontWeight.bold, fontSize: compact ? 14 : 18),
+              ),
+            ),
+            if (isScanned)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF92FE9D),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFF16161D), width: 2),
+                  ),
+                  child: const Icon(Icons.check, size: 8, color: Colors.black),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      nameStr,
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: compact ? 13.5 : 15),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (isScanned) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF92FE9D).withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.qr_code_scanner, size: 10, color: Color(0xFF92FE9D)),
+                          SizedBox(width: 3),
+                          Text("At Venue", style: TextStyle(color: Color(0xFF92FE9D), fontSize: 10, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: cColor.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      (guest['codeUsed'] ?? '').toString().isNotEmpty
+                          ? "${guest['code']} • ${guest['codeUsed']}"
+                          : (guest['code'] ?? 'Regular').toString(),
+                      style: TextStyle(color: cColor, fontSize: 10.5, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: guest['status'] == 'Confirmed'
+                          ? const Color(0xFF92FE9D).withOpacity(0.15)
+                          : Colors.orange.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      guest['status'],
+                      style: TextStyle(
+                        color: guest['status'] == 'Confirmed' ? const Color(0xFF92FE9D) : Colors.orange,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (canReinvite)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFC466B).withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFC466B).withOpacity(0.3)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            "Re-invited ($reinvitedCount)",
+                            style: const TextStyle(color: Color(0xFFFC466B), fontSize: 10.5, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                            color: const Color(0xFFFC466B),
+                            size: 14,
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 6),
+        if (guest['status'] == 'Pending')
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                onTap: () => _acceptGuest(guest),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF92FE9D).withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF92FE9D).withOpacity(0.4)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.check_circle_rounded, color: Color(0xFF92FE9D), size: 15),
+                      SizedBox(width: 4),
+                      Text("Accept", style: TextStyle(color: Color(0xFF92FE9D), fontSize: 11, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              GestureDetector(
+                onTap: () => _rejectGuest(guest),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFC466B).withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFC466B).withOpacity(0.4)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.cancel_rounded, color: Color(0xFFFC466B), size: 15),
+                      SizedBox(width: 4),
+                      Text("Reject", style: TextStyle(color: Color(0xFFFC466B), fontSize: 11, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          )
+        else
+          GestureDetector(
+            onTap: () => _confirmRemove(guest),
+            child: Tooltip(
+              message: isScanned ? "Already at venue — cannot remove" : "Remove guest",
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: isScanned ? Colors.white.withOpacity(0.04) : Colors.red.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: isScanned ? Colors.white.withOpacity(0.08) : Colors.red.withOpacity(0.3),
+                  ),
+                ),
+                child: Icon(
+                  Icons.person_remove_outlined,
+                  color: isScanned ? Colors.white.withOpacity(0.2) : Colors.red.shade400,
+                  size: 18,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   void _showChangeLimitDialog(Map<String, dynamic> guest) {
     final controller = TextEditingController(text: '${guest['reinviteLimit']}');
     showDialog(
@@ -1029,14 +1244,22 @@ class _GuestsSheetState extends State<GuestsSheet> {
               backgroundColor: const Color(0xFFFC466B),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            onPressed: () {
+            onPressed: () async {
               final newLimit = int.tryParse(controller.text);
               if (newLimit != null && newLimit > 0) {
                 setState(() {
-                  final idx = _guests.indexWhere((g) => g['name'] == guest['name']);
+                  final idx = _guests.indexWhere((g) => g['docId'] == guest['docId']);
                   if (idx != -1) _guests[idx]['reinviteLimit'] = newLimit;
                 });
-                Navigator.pop(ctx);
+                if (guest['docId'] != null) {
+                  try {
+                    await SupabaseService.instance.client
+                        .from('requests')
+                        .update({'reinvite_limit': newLimit})
+                        .eq('id', guest['docId']);
+                  } catch (_) {}
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
               }
             },
             child: const Text("Save", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),

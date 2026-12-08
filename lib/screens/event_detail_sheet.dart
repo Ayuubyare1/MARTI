@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
@@ -8,9 +9,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'guests_sheet.dart';
-import 'invite_guest_sheet.dart';
+import 'join_event_sheet.dart';
 import 'my_reinvited_sheet.dart';
 import 'scanner_screen.dart';
+import '../widgets/notify_guests_sheet.dart';
 import '../widgets/top_banner.dart';
 import '../services/supabase_service.dart';
 
@@ -28,6 +30,9 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
   bool _isEventPaused = false;
   bool _isScanned = false;
   int _scanAttempts = 0;
+  StreamSubscription<List<Map<String, dynamic>>>? _requestsSub;
+  Map<String, dynamic>? _myRequest;
+  bool _loadingMyRequest = false;
 
   @override
   void initState() {
@@ -35,6 +40,40 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
     // Load the real paused/active status from Firestore data
     final status = (widget.item['status'] ?? '').toString().toLowerCase();
     _isEventPaused = status == 'paused';
+    if (widget.item['isMine'] != true) {
+      final eventId = (widget.item['id'] ?? '').toString();
+      if (eventId.isNotEmpty) {
+        _loadingMyRequest = true;
+        _requestsSub = Supabase.instance.client
+            .from('requests')
+            .stream(primaryKey: ['id'])
+            .eq('event_id', eventId)
+            .listen(
+          (rows) {
+            if (!mounted) return;
+            final uid = SupabaseService.instance.currentUserId ?? '';
+            final matching = rows
+                .where((r) =>
+                    (r['applicant_id'] ?? '').toString() == uid &&
+                    (r['status'] ?? '').toString() != 'Rejected')
+                .toList();
+            setState(() {
+              _myRequest = matching.isNotEmpty ? matching.first : null;
+              _loadingMyRequest = false;
+            });
+          },
+          onError: (_) {
+            if (mounted) setState(() => _loadingMyRequest = false);
+          },
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _requestsSub?.cancel();
+    super.dispose();
   }
 
   @override
@@ -91,16 +130,43 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 12),
-                Center(
-                  child: Container(
-                    width: 50, height: 5,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.3),
-                      borderRadius: BorderRadius.circular(10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                  child: SizedBox(
+                    height: 36,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          width: 50,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.3),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        if (!isMine)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: GestureDetector(
+                              onTap: () => Navigator.pop(context),
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.12),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white.withOpacity(0.22)),
+                                ),
+                                child: const Icon(Icons.close_rounded, color: Colors.white, size: 19),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 14),
 
                 // Header banner
                 Padding(
@@ -244,13 +310,15 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                   _detailRow(Icons.person, "Hosted By", item['hostName'] ?? 'Event Host', color),
                                   const SizedBox(height: 18),
                                 ],
-                                _detailRow(
-                                  Icons.currency_exchange_rounded,
-                                  "Refund",
-                                  allowRefund ? "Refund Allowed" : "No Self-Refund",
-                                  allowRefund ? const Color(0xFF10B981) : Colors.amber,
-                                ),
-                                const SizedBox(height: 18),
+                                if (isPaid) ...[
+                                  _detailRow(
+                                    Icons.currency_exchange_rounded,
+                                    "Refund",
+                                    allowRefund ? "Refund Allowed" : "No Self-Refund",
+                                    allowRefund ? const Color(0xFF10B981) : Colors.amber,
+                                  ),
+                                  const SizedBox(height: 18),
+                                ],
                               ],
                             );
                           },
@@ -327,38 +395,40 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
 
-                          // Invite Guest Button (Host direct invite)
+                          // Notify All Guests Action Button (Event Creator)
                           GestureDetector(
                             onTap: () {
-                              showModalBottomSheet(
-                                context: context,
-                                isScrollControlled: true,
-                                useSafeArea: true,
-                                backgroundColor: Colors.transparent,
-                                builder: (_) => InviteGuestSheet(event: item),
+                              NotifyGuestsSheet.show(
+                                context,
+                                eventId: (item['id'] ?? '').toString(),
+                                eventTitle: (item['title'] ?? 'Event').toString(),
                               );
                             },
                             child: Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
                               decoration: BoxDecoration(
                                 color: const Color(0xFF00C9FF).withOpacity(0.14),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: const Color(0xFF00C9FF).withOpacity(0.45), width: 1.4),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: const Color(0xFF00C9FF).withOpacity(0.45),
+                                  width: 1.4,
+                                ),
                               ),
                               child: const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.person_add_alt_1_rounded, color: Color(0xFF00C9FF), size: 20),
+                                  Icon(Icons.campaign_rounded, color: Color(0xFF00C9FF), size: 22),
                                   SizedBox(width: 8),
                                   Text(
-                                    "Invite Guest",
+                                    "Notify Guests",
                                     style: TextStyle(
                                       color: Color(0xFF00C9FF),
                                       fontWeight: FontWeight.w900,
-                                      fontSize: 15,
+                                      fontSize: 15.5,
+                                      letterSpacing: 0.4,
                                     ),
                                   ),
                                 ],
@@ -680,22 +750,9 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                           ),
                         ] else ...[
                           // Attendee Section: Real-time status & Personal Code Display
-                          StreamBuilder<List<Map<String, dynamic>>>(
-                            stream: Supabase.instance.client
-                                .from('requests')
-                                .stream(primaryKey: ['id'])
-                                .eq('event_id', (item['id'] ?? '').toString()),
-                            builder: (context, snapshot) {
-                              final uid = SupabaseService.instance.currentUserId ?? '';
-                              final matching = (snapshot.data ?? [])
-                                  .where((r) =>
-                                      (r['applicant_id'] ?? '').toString() == uid &&
-                                      (r['status'] ?? '').toString() != 'Rejected')
-                                  .toList();
-                              Map<String, dynamic>? myReqData;
-                              if (matching.isNotEmpty) {
-                                myReqData = matching.first;
-                              }
+                          Builder(
+                            builder: (context) {
+                              final myReqData = _myRequest;
 
                               if (myReqData == null) {
                                 final bool isRegEnabled = item['regularEnabled'] ?? true;
@@ -729,9 +786,12 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                               }
 
                               final bool isScannedIn = myReqData['is_scanned'] == true;
+                              final bool reinviteStopped = myReqData['reinvite_stopped'] == true;
                               final String codeUsed = (myReqData['code_used'] ?? '').toString().toUpperCase();
                               final String personalSubCode = (myReqData['personal_referral_code'] ?? '').toString().toUpperCase();
                               final String displayCode = codeUsed.isNotEmpty ? codeUsed : (personalSubCode.isNotEmpty ? personalSubCode : 'PENDING');
+                              final bool joinedViaReferral = codeUsed.startsWith('REF-');
+                              final bool canUseReferral = !joinedViaReferral && personalSubCode.isNotEmpty && !reinviteStopped;
 
                               // Determine Code Type
                               String codeTypeLabel = "Registered Guest";
@@ -805,33 +865,48 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                                 style: TextStyle(color: codeTypeColor, fontWeight: FontWeight.bold, fontSize: 11),
                                               ),
                                             ),
-                                            IconButton(
-                                              icon: const Icon(Icons.copy_rounded, color: Colors.white70, size: 18),
-                                              onPressed: () {
-                                                Clipboard.setData(ClipboardData(text: displayCode));
-                                                ScaffoldMessenger.of(context).showSnackBar(
-                                                  SnackBar(
-                                                    content: Text("Code copied: $displayCode"),
-                                                    backgroundColor: codeTypeColor,
-                                                    behavior: SnackBarBehavior.floating,
-                                                  ),
-                                                );
-                                              },
-                                            ),
+                                            if (!reinviteStopped)
+                                              IconButton(
+                                                icon: const Icon(Icons.copy_rounded, color: Colors.white70, size: 18),
+                                                onPressed: () {
+                                                  Clipboard.setData(ClipboardData(text: displayCode));
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text("Code copied: $displayCode"),
+                                                      backgroundColor: codeTypeColor,
+                                                      behavior: SnackBarBehavior.floating,
+                                                    ),
+                                                  );
+                                                },
+                                              ),
                                           ],
                                         ),
-                                        const SizedBox(height: 4),
-                                        SelectableText(
-                                          displayCode,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w900,
-                                            fontSize: 20,
-                                            letterSpacing: 2.5,
-                                            fontFamily: 'monospace',
+                                        const SizedBox(height: 6),
+                                        if (reinviteStopped)
+                                          Row(
+                                            children: [
+                                              const Icon(Icons.block_rounded, color: Colors.redAccent, size: 16),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  "Re-invite stopped by host — code hidden",
+                                                  style: TextStyle(color: Colors.red.shade300, fontWeight: FontWeight.w700, fontSize: 13),
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        else
+                                          SelectableText(
+                                            displayCode,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 20,
+                                              letterSpacing: 2.5,
+                                              fontFamily: 'monospace',
+                                            ),
                                           ),
-                                        ),
-                                        if (personalSubCode.isNotEmpty && personalSubCode != codeUsed) ...[
+                                        if (canUseReferral && personalSubCode != codeUsed) ...[
                                           const SizedBox(height: 10),
                                           Container(
                                             padding: const EdgeInsets.all(10),
@@ -857,9 +932,7 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                     ),
                                   ),
 
-                                  const SizedBox(height: 16),
-
-                                  if (personalSubCode.isNotEmpty) ...[
+                                  if (canUseReferral) ...[
                                     const SizedBox(height: 16),
                                     GestureDetector(
                                       onTap: () {
@@ -1015,24 +1088,117 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
               ],
             ),
 
-            // Close button
-            Positioned(
-              bottom: 30, left: 24, right: 24,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: color,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 58),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  elevation: 10,
-                  shadowColor: color.withOpacity(0.4),
+            // Bottom action button: Close Details for owner, Join Event for others
+            if (isMine)
+              Positioned(
+                bottom: 30, left: 24, right: 24,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: color,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(double.infinity, 58),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    elevation: 10,
+                    shadowColor: color.withOpacity(0.4),
+                  ),
+                  child: const Text("Close Details", style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                 ),
-                child: const Text("Close Details", style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              )
+            else if (!_loadingMyRequest)
+              Positioned(
+                bottom: 30, left: 24, right: 24,
+                child: _buildGuestBottomAction(
+                  context,
+                  item: item,
+                  regularCode: regularCode,
+                  vipCode: vipCode,
+                  privateCode: privateCode,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuestBottomAction(
+    BuildContext context, {
+    required Map<String, dynamic> item,
+    required String regularCode,
+    required String vipCode,
+    required String privateCode,
+  }) {
+    final myReq = _myRequest;
+    if (myReq != null) {
+      final String st = (myReq['status'] ?? '').toString();
+      final bool isPending = st == 'Pending';
+      final Color badgeColor = isPending ? Colors.amber : const Color(0xFF10B981);
+      return Container(
+        width: double.infinity,
+        height: 54,
+        decoration: BoxDecoration(
+          color: const Color(0xFF16161D).withOpacity(0.95),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: badgeColor.withOpacity(0.45), width: 1.4),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              isPending ? Icons.hourglass_top_rounded : Icons.check_circle_rounded,
+              color: badgeColor,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              isPending ? "Request Pending" : "Already Joined ✓",
+              style: TextStyle(
+                color: badgeColor,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
               ),
             ),
           ],
         ),
+      );
+    }
+
+    final bool isRegEnabled = item['regularEnabled'] ?? true;
+    final bool isVipEnabled = item['vipEnabled'] ?? true;
+    final bool isPrvEnabled = item['privateEnabled'] ?? true;
+    final bool showReg = (item['regularPublic'] ?? true) && isRegEnabled && regularCode.isNotEmpty;
+    final bool showVip = (item['vipPublic'] ?? false) && isVipEnabled && vipCode.isNotEmpty;
+    final bool showPrv = (item['privatePublic'] ?? false) && isPrvEnabled && privateCode.isNotEmpty;
+
+    String? suggestedCode;
+    if (showReg) {
+      suggestedCode = regularCode;
+    } else if (showVip) {
+      suggestedCode = vipCode;
+    } else if (showPrv) {
+      suggestedCode = privateCode;
+    }
+
+    return ElevatedButton.icon(
+      onPressed: () {
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => JoinEventSheet(initialCode: suggestedCode),
+        );
+      },
+      icon: const Icon(Icons.login_rounded, size: 22),
+      label: const Text("Join Event", style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: const Color(0xFF00C9FF),
+        foregroundColor: Colors.white,
+        minimumSize: const Size(double.infinity, 58),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        elevation: 10,
+        shadowColor: const Color(0xFF00C9FF).withOpacity(0.4),
       ),
     );
   }
