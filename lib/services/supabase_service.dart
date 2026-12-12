@@ -271,8 +271,8 @@ class SupabaseService {
     if (applicantId != null && applicantId.isNotEmpty) {
       await sendNotification(
         recipientId: applicantId,
-        title: "Request Approved 🎉",
-        message: "Your request for '$eventTitle' has been approved!",
+        title: "Request Approved",
+        message: "You're approved for '$eventTitle'.",
         type: "approval",
         eventId: eventId,
         eventTitle: eventTitle,
@@ -295,12 +295,12 @@ class SupabaseService {
 
     if (applicantId != null && applicantId.isNotEmpty) {
       final refundNote = refundedAmount > 0
-          ? " \$${refundedAmount.toStringAsFixed(refundedAmount % 1 == 0 ? 0 : 2)} has been refunded to your MARTIWOLLET."
+          ? " (\$${refundedAmount.toStringAsFixed(refundedAmount % 1 == 0 ? 0 : 2)} refunded)"
           : "";
       await sendNotification(
         recipientId: applicantId,
         title: "Request Declined",
-        message: "Your request for '$eventTitle' was not accepted.$refundNote",
+        message: "Your request for '$eventTitle' was declined$refundNote.",
         type: "rejection",
         eventId: eventId,
         eventTitle: eventTitle,
@@ -324,12 +324,12 @@ class SupabaseService {
 
     if (applicantId != null && applicantId.isNotEmpty) {
       final refundNote = refundedAmount > 0
-          ? " \$${refundedAmount.toStringAsFixed(refundedAmount % 1 == 0 ? 0 : 2)} has been refunded to your MARTIWOLLET."
+          ? " (\$${refundedAmount.toStringAsFixed(refundedAmount % 1 == 0 ? 0 : 2)} refunded)"
           : "";
       await sendNotification(
         recipientId: applicantId,
         title: "Removed from Event",
-        message: "You have been removed from the guest list for '$eventTitle'.$refundNote",
+        message: "You were removed from '$eventTitle'$refundNote.",
         type: "removal",
         eventId: eventId,
         eventTitle: eventTitle,
@@ -423,15 +423,10 @@ class SupabaseService {
     }).select('id').single();
 
     final tierLabel = codeType.toUpperCase();
-    final priceNote = (isFreeInvite || ticketPrice <= 0)
-        ? 'Free Entry'
-        : 'Ticket: \$${ticketPrice % 1 == 0 ? ticketPrice.toInt() : ticketPrice.toStringAsFixed(2)}';
-    final codePart = codeUsed.isNotEmpty ? ' ($tierLabel: $codeUsed)' : ' ($tierLabel)';
-
     await sendNotification(
       recipientId: recipientId,
-      title: "You're Invited!",
-      message: "$hostName invited you to '$eventTitle'$codePart — $priceNote.",
+      title: "Event Invitation",
+      message: "$hostName invited you to '$eventTitle' ($tierLabel).",
       type: "invitation",
       eventId: eventId,
       eventTitle: eventTitle,
@@ -439,6 +434,20 @@ class SupabaseService {
       senderDisplayName: hostName,
     );
     return null;
+  }
+
+  /// Sends a host update notification to every accepted guest in [eventId].
+  Future<int> notifyEventGuests({
+    required String eventId,
+    required String eventTitle,
+    required String message,
+  }) async {
+    final res = await client.rpc('notify_event_guests', params: {
+      'p_event_id': eventId,
+      'p_title': eventTitle,
+      'p_message': message.trim(),
+    });
+    return (res is num) ? res.toInt() : int.tryParse(res?.toString() ?? '') ?? 0;
   }
 
   /// Accepts an invitation via atomic RPC and notifies the host.
@@ -452,15 +461,11 @@ class SupabaseService {
       final eventId = (map['event_id'] ?? '').toString();
       final eventTitle = (map['event_title'] ?? 'Event').toString();
       final guestName = (map['guest_name'] ?? 'Guest').toString();
-      final paid = (map['paid_amount'] as num?)?.toDouble() ?? 0.0;
-      final payNote = paid > 0
-          ? ' (Paid \$${paid % 1 == 0 ? paid.toInt() : paid.toStringAsFixed(2)} via MARTIWOLLET)'
-          : ' (Free Invite)';
       if (hostId.isNotEmpty) {
         await sendNotification(
           recipientId: hostId,
           title: "Invitation Accepted",
-          message: "$guestName accepted your invitation to '$eventTitle'$payNote.",
+          message: "$guestName joined '$eventTitle'.",
           type: "event",
           eventId: eventId,
           eventTitle: eventTitle,
@@ -486,7 +491,7 @@ class SupabaseService {
       await sendNotification(
         recipientId: hostId,
         title: "Invitation Declined",
-        message: "$guestName declined your invitation to '$eventTitle'.",
+        message: "$guestName declined '$eventTitle'.",
         type: "rejection",
         eventId: eventId,
         eventTitle: eventTitle,
@@ -494,6 +499,36 @@ class SupabaseService {
       );
     }
     return res == true;
+  }
+
+  /// Resolves a guest's access tier ('VIP', 'Private', or 'Regular') from
+  /// the event's tier codes, stored `tier_name`, or referral/legacy prefixes.
+  static String resolveCodeTier({
+    String? codeUsed,
+    String? tierName,
+    String? vipCode,
+    String? regularCode,
+    String? privateCode,
+  }) {
+    final codeUp = (codeUsed ?? '').trim().toUpperCase();
+    final vipUp = (vipCode ?? '').trim().toUpperCase();
+    final prvUp = (privateCode ?? '').trim().toUpperCase();
+    final regUp = (regularCode ?? '').trim().toUpperCase();
+
+    if (codeUp.isNotEmpty) {
+      if (vipUp.isNotEmpty && codeUp == vipUp) return 'VIP';
+      if (prvUp.isNotEmpty && codeUp == prvUp) return 'Private';
+      if (regUp.isNotEmpty && codeUp == regUp) return 'Regular';
+    }
+
+    final tierUp = (tierName ?? '').trim().toUpperCase();
+    if (tierUp.contains('VIP')) return 'VIP';
+    if (tierUp.contains('PRIVATE')) return 'Private';
+    if (tierUp.contains('REGULAR')) return 'Regular';
+
+    if (codeUp.startsWith('REF-') || codeUp.contains('PRV')) return 'Private';
+    if (codeUp.contains('VIP')) return 'VIP';
+    return 'Regular';
   }
 
   /// Parses an ISO-8601 timestamp string or DateTime into local DateTime.

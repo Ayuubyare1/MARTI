@@ -157,27 +157,38 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                     .eq('event_id', eventId),
                 builder: (context, userReqSnap) {
                   final userReqDocs = (userReqSnap.data ?? [])
-                      .where((r) => (r['applicant_id'] ?? '').toString() == user.id)
+                      .where((r) =>
+                          (r['applicant_id'] ?? '').toString() == user.id &&
+                          (r['status'] ?? '').toString() != 'Rejected')
                       .toList();
                   Map<String, dynamic>? userReqData;
                   String personalReferralCode = "";
+                  String codeUsed = "";
+                  bool reinviteStopped = false;
                   int limit = 2;
 
                   if (userReqDocs.isNotEmpty) {
                     userReqData = userReqDocs.first;
-                    personalReferralCode = (userReqData['personal_referral_code'] ?? '').toString();
+                    personalReferralCode = (userReqData['personal_referral_code'] ?? '').toString().trim();
+                    codeUsed = (userReqData['code_used'] ?? '').toString().trim().toUpperCase();
+                    reinviteStopped = userReqData['reinvite_stopped'] == true;
                     limit = (userReqData['reinvite_limit'] as num?)?.toInt() ?? (widget.event['referralLimit'] as num?)?.toInt() ?? 2;
                   }
 
+                  final bool joinedViaReferral = codeUsed.startsWith('REF-');
+                  final bool canReinvite = personalReferralCode.isNotEmpty && !reinviteStopped && !joinedViaReferral;
+
                   return StreamBuilder<List<Map<String, dynamic>>>(
-                    stream: personalReferralCode.isNotEmpty
+                    stream: personalReferralCode.isNotEmpty && !joinedViaReferral
                         ? Supabase.instance.client
                             .from('requests')
                             .stream(primaryKey: ['id'])
                             .eq('code_used', personalReferralCode)
                         : const Stream.empty(),
                     builder: (context, guestsSnap) {
-                      final guestDocs = guestsSnap.data ?? [];
+                      final guestDocs = (guestsSnap.data ?? [])
+                          .where((gData) => (gData['status'] ?? '').toString() != 'Rejected')
+                          .toList();
                       final List<Map<String, dynamic>> reinvitedGuests = guestDocs.map((gData) {
                         final String rawName = (gData['applicant_display_name'] ?? '').toString().trim();
                         return {
@@ -239,7 +250,7 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                           const SizedBox(height: 20),
 
                           // Personal Referral Sub-Code Banner Card
-                          if (personalReferralCode.isNotEmpty)
+                          if (canReinvite)
                             Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 24.0),
                               child: Container(
@@ -295,18 +306,30 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                               child: Container(
                                 padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.04),
+                                  color: reinviteStopped ? Colors.red.withOpacity(0.08) : Colors.white.withOpacity(0.04),
                                   borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: Colors.white.withOpacity(0.1)),
+                                  border: Border.all(color: reinviteStopped ? Colors.red.withOpacity(0.3) : Colors.white.withOpacity(0.1)),
                                 ),
                                 child: Row(
                                   children: [
-                                    const Icon(Icons.lock_outline_rounded, color: Colors.white54, size: 20),
+                                    Icon(
+                                      reinviteStopped ? Icons.block_rounded : Icons.lock_outline_rounded,
+                                      color: reinviteStopped ? Colors.redAccent : Colors.white54,
+                                      size: 20,
+                                    ),
                                     const SizedBox(width: 12),
                                     Expanded(
                                       child: Text(
-                                        "Re-invite is only available to guests who joined using a Private Code with re-inviting enabled.",
-                                        style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13, height: 1.4),
+                                        reinviteStopped
+                                            ? "Re-inviting has been stopped by the host. Your code is disabled and hidden."
+                                            : (joinedViaReferral
+                                                ? "Guests who joined using a referral code cannot re-invite others."
+                                                : "Re-invite is only available to guests who joined using a Private Code with re-inviting enabled."),
+                                        style: TextStyle(
+                                          color: reinviteStopped ? Colors.red.shade200 : Colors.white.withOpacity(0.5),
+                                          fontSize: 13,
+                                          height: 1.4,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -325,7 +348,7 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                                         mainAxisAlignment: MainAxisAlignment.center,
                                         children: [
                                           Icon(
-                                            personalReferralCode.isNotEmpty 
+                                            canReinvite
                                                 ? Icons.group_add_outlined 
                                                 : Icons.block_outlined,
                                             size: 48,
@@ -333,16 +356,18 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                                           ),
                                           const SizedBox(height: 16),
                                           Text(
-                                            personalReferralCode.isNotEmpty
+                                            canReinvite
                                                 ? "You haven't re-invited anyone yet."
-                                                : "No re-invite access.",
+                                                : (reinviteStopped ? "Re-invite stopped." : "No re-invite access."),
                                             style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 15),
                                           ),
                                           const SizedBox(height: 8),
                                           Text(
-                                            personalReferralCode.isNotEmpty
+                                            canReinvite
                                                 ? "Share your personal referral code above with up to $limit friends to invite them to this event!"
-                                                : "This feature is only available to guests who joined with a Private Code.",
+                                                : (reinviteStopped
+                                                    ? "Your re-invite privilege has been stopped by the host."
+                                                    : "This feature is only available to direct Private Code guests."),
                                             textAlign: TextAlign.center,
                                             style: TextStyle(color: Colors.white.withOpacity(0.35), fontSize: 12, height: 1.4),
                                           ),

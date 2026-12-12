@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'welcome_screen.dart';
 import 'dashboard.dart';
 import 'screens/splash_screen.dart';
+import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -10,6 +11,7 @@ Future<void> main() async {
     url: 'https://hzsnfzunuhiprcysxdmo.supabase.co',
     publishableKey: 'sb_publishable_7I6p9I6MCtDlAX-8ymdtNQ_NVVvAUCJ',
   );
+  await NotificationService.instance.init();
   runApp(const MyApp());
 }
 
@@ -19,6 +21,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: NotificationService.instance.navigatorKey,
       title: 'Marti App',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -63,6 +66,7 @@ class AuthWrapper extends StatelessWidget {
           return const DashboardScreen();
         }
 
+        NotificationService.instance.stopRealtimeMonitoring();
         return const WelcomeScreen();
       },
     );

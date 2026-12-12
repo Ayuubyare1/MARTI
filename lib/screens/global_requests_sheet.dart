@@ -31,6 +31,7 @@ class _GlobalRequestsSheetState extends State<GlobalRequestsSheet> {
           eventId: req['eventId']?.toString(),
           applicantId: req['applicantId']?.toString(),
           eventTitle: (req['event'] ?? 'Event').toString(),
+          tier: (req['code'] ?? '').toString().toLowerCase(),
         );
       } catch (_) {}
     }
@@ -93,9 +94,11 @@ class _GlobalRequestsSheetState extends State<GlobalRequestsSheet> {
                   .eq('creator_id', SupabaseService.instance.currentUserId!)
               : const Stream.empty(),
           builder: (context, myEventsSnap) {
-            final myEventIds = (myEventsSnap.data ?? [])
-                .map((e) => (e['id'] ?? '').toString())
-                .toSet();
+            final myEventsList = myEventsSnap.data ?? [];
+            final myEventsById = {
+              for (final e in myEventsList) (e['id'] ?? '').toString(): e,
+            };
+            final myEventIds = myEventsById.keys.toSet();
 
             return StreamBuilder<List<Map<String, dynamic>>>(
               stream: Supabase.instance.client
@@ -107,10 +110,15 @@ class _GlobalRequestsSheetState extends State<GlobalRequestsSheet> {
                     .where((r) => myEventIds.contains((r['event_id'] ?? '').toString()))
                     .toList();
                 final List<Map<String, dynamic>> requestsList = docs.map((data) {
+                  final evt = myEventsById[(data['event_id'] ?? '').toString()];
                   final codeUsed = (data['code_used'] ?? '').toString();
-                  final String codeType = codeUsed.contains('VIP')
-                      ? 'VIP'
-                      : (codeUsed.contains('PRV') ? 'Private' : 'Regular');
+                  final String codeType = SupabaseService.resolveCodeTier(
+                    codeUsed: codeUsed,
+                    tierName: data['tier_name']?.toString(),
+                    vipCode: evt?['vip_code']?.toString(),
+                    regularCode: evt?['regular_code']?.toString(),
+                    privateCode: evt?['private_code']?.toString(),
+                  );
 
                   final String name = (data['applicant_display_name'] ?? '').toString().trim();
 

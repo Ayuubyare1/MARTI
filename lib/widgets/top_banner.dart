@@ -12,7 +12,26 @@ class TopBanner {
   }) {
     final overlay = Overlay.maybeOf(context);
     if (overlay == null) return;
-    
+    showOnOverlay(
+      overlay,
+      message: message,
+      title: title,
+      icon: icon,
+      color: color,
+      duration: duration,
+    );
+  }
+
+  /// Inserts a banner directly onto an explicit [OverlayState] (used when showing
+  /// global real-time notifications via [NavigatorState.overlay]).
+  static void showOnOverlay(
+    OverlayState overlay, {
+    required String message,
+    String? title,
+    IconData icon = Icons.info_outline_rounded,
+    Color color = const Color(0xFF6366F1),
+    Duration duration = const Duration(seconds: 4),
+  }) {
     late OverlayEntry entry;
 
     entry = OverlayEntry(
