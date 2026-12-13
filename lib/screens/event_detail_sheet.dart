@@ -733,14 +733,17 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                   final bool isRegEnabled = item['regularEnabled'] ?? true;
                                   final bool isVipEnabled = item['vipEnabled'] ?? true;
                                   final bool isPrvEnabled = item['privateEnabled'] ?? true;
+                                  final String regAccessMode = (item['regularAccessMode'] ?? 'who_get').toString();
+                                  final String vipAccessMode = (item['vipAccessMode'] ?? 'who_get').toString();
+                                  final String prvAccessMode = (item['privateAccessMode'] ?? 'who_get').toString();
 
                                   return Column(
                                     children: [
-                                      _buildCodeCard("Regular Code", regularCode, const Color(0xFF00C9FF), price: isPaid ? regularPrice : null, isEnabled: isRegEnabled),
+                                      _buildCodeCard("Regular Code", regularCode, const Color(0xFF00C9FF), price: isPaid ? regularPrice : null, isEnabled: isRegEnabled, isInvitedOnly: regAccessMode == 'who_invited'),
                                       const SizedBox(height: 10),
-                                      _buildCodeCard("VIP Code", vipCode, const Color(0xFFFDBB2D), price: isPaid ? vipPrice : null, isEnabled: isVipEnabled),
+                                      _buildCodeCard("VIP Code", vipCode, const Color(0xFFFDBB2D), price: isPaid ? vipPrice : null, isEnabled: isVipEnabled, isInvitedOnly: vipAccessMode == 'who_invited'),
                                       const SizedBox(height: 10),
-                                      _buildCodeCard("Private Code", privateCode, const Color(0xFFFC466B), price: isPaid ? privatePrice : null, isEnabled: isPrvEnabled),
+                                      _buildCodeCard("Private Code", privateCode, const Color(0xFFFC466B), price: isPaid ? privatePrice : null, isEnabled: isPrvEnabled, isInvitedOnly: prvAccessMode == 'who_invited'),
                                     ],
                                   );
                                 },
@@ -758,9 +761,12 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                 final bool isRegEnabled = item['regularEnabled'] ?? true;
                                 final bool isVipEnabled = item['vipEnabled'] ?? true;
                                 final bool isPrvEnabled = item['privateEnabled'] ?? true;
-                                final bool showReg = (item['regularPublic'] ?? true) && isRegEnabled && regularCode.isNotEmpty;
-                                final bool showVip = (item['vipPublic'] ?? false) && isVipEnabled && vipCode.isNotEmpty;
-                                final bool showPrv = (item['privatePublic'] ?? false) && isPrvEnabled && privateCode.isNotEmpty;
+                                final bool regOpen = (item['regularAccessMode'] ?? 'who_get') != 'who_invited';
+                                final bool vipOpen = (item['vipAccessMode'] ?? 'who_get') != 'who_invited';
+                                final bool prvOpen = (item['privateAccessMode'] ?? 'who_get') != 'who_invited';
+                                final bool showReg = (item['regularPublic'] ?? true) && isRegEnabled && regOpen && regularCode.isNotEmpty;
+                                final bool showVip = (item['vipPublic'] ?? false) && isVipEnabled && vipOpen && vipCode.isNotEmpty;
+                                final bool showPrv = (item['privatePublic'] ?? false) && isPrvEnabled && prvOpen && privateCode.isNotEmpty;
 
                                 if (!showReg && !showVip && !showPrv) {
                                   return const SizedBox.shrink();
@@ -1167,9 +1173,12 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
     final bool isRegEnabled = item['regularEnabled'] ?? true;
     final bool isVipEnabled = item['vipEnabled'] ?? true;
     final bool isPrvEnabled = item['privateEnabled'] ?? true;
-    final bool showReg = (item['regularPublic'] ?? true) && isRegEnabled && regularCode.isNotEmpty;
-    final bool showVip = (item['vipPublic'] ?? false) && isVipEnabled && vipCode.isNotEmpty;
-    final bool showPrv = (item['privatePublic'] ?? false) && isPrvEnabled && privateCode.isNotEmpty;
+    final bool regOpen = (item['regularAccessMode'] ?? 'who_get') != 'who_invited';
+    final bool vipOpen = (item['vipAccessMode'] ?? 'who_get') != 'who_invited';
+    final bool prvOpen = (item['privateAccessMode'] ?? 'who_get') != 'who_invited';
+    final bool showReg = (item['regularPublic'] ?? true) && isRegEnabled && regOpen && regularCode.isNotEmpty;
+    final bool showVip = (item['vipPublic'] ?? false) && isVipEnabled && vipOpen && vipCode.isNotEmpty;
+    final bool showPrv = (item['privatePublic'] ?? false) && isPrvEnabled && prvOpen && privateCode.isNotEmpty;
 
     String? suggestedCode;
     if (showReg) {
@@ -1782,6 +1791,7 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
     Color badgeColor, {
     String? price,
     bool isEnabled = true,
+    bool isInvitedOnly = false,
   }) {
     final String cleanPrice = (price ?? '').trim();
     final bool hasPaidPrice = cleanPrice.isNotEmpty && cleanPrice != '0';
@@ -1851,6 +1861,24 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                           ),
                         ),
                       ),
+                      if (isInvitedOnly) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            "INVITED ONLY",
+                            style: TextStyle(
+                              color: Colors.amber,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 8),

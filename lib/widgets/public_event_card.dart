@@ -137,9 +137,18 @@ class EventCardHelper {
       'vipPrice': docData['vip_price'] ?? '',
       'regularPrice': docData['regular_price'] ?? '',
       'privatePrice': docData['private_price'] ?? '',
+      'hasGuestLimit': docData['has_guest_limit'] ?? false,
+      'guestLimitType': docData['guest_limit_type'] ?? 'overall',
+      'maxGuests': docData['max_guests'],
+      'vipLimit': docData['vip_limit'],
+      'regularLimit': docData['regular_limit'],
+      'privateLimit': docData['private_limit'],
       'vipEnabled': docData['vip_enabled'] ?? true,
       'regularEnabled': docData['regular_enabled'] ?? true,
       'privateEnabled': docData['private_enabled'] ?? true,
+      'vipAccessMode': docData['vip_access_mode'] ?? 'who_get',
+      'regularAccessMode': docData['regular_access_mode'] ?? 'who_get',
+      'privateAccessMode': docData['private_access_mode'] ?? 'who_get',
     };
   }
 }
