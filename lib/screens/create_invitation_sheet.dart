@@ -50,6 +50,11 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
   bool _regularEnabled = true;
   bool _privateEnabled = true;
 
+  // Who Can Access ('who_get' = anyone with code, 'who_invited' = only invited by owner)
+  String _vipAccessMode = 'who_get';
+  String _regularAccessMode = 'who_get';
+  String _privateAccessMode = 'who_get';
+
   // Guest Limit settings
   bool _hasGuestLimit = false; // false = Unlimited (No limit), true = Limited
   String _guestLimitType = 'overall'; // 'overall' (Total limit) or 'per_code' (Per-tier limit)
@@ -88,6 +93,11 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
       _vipEnabled = data['vipEnabled'] ?? true;
       _regularEnabled = data['regularEnabled'] ?? true;
       _privateEnabled = data['privateEnabled'] ?? true;
+
+      // Who Can Access modes
+      _vipAccessMode = (data['vipAccessMode'] ?? 'who_get').toString();
+      _regularAccessMode = (data['regularAccessMode'] ?? 'who_get').toString();
+      _privateAccessMode = (data['privateAccessMode'] ?? 'who_get').toString();
 
       // Guest Limit settings
       _hasGuestLimit = data['hasGuestLimit'] ?? false;
@@ -383,6 +393,9 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           'vip_enabled': _vipEnabled,
           'regular_enabled': _regularEnabled,
           'private_enabled': _privateEnabled,
+          'vip_access_mode': _vipAccessMode,
+          'regular_access_mode': _regularAccessMode,
+          'private_access_mode': _privateAccessMode,
           'has_guest_limit': _hasGuestLimit,
           'guest_limit_type': _guestLimitType,
           'max_guests': overallLimit,
@@ -436,6 +449,9 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           'vip_enabled': _vipEnabled,
           'regular_enabled': _regularEnabled,
           'private_enabled': _privateEnabled,
+          'vip_access_mode': _vipAccessMode,
+          'regular_access_mode': _regularAccessMode,
+          'private_access_mode': _privateAccessMode,
           'has_guest_limit': _hasGuestLimit,
           'guest_limit_type': _guestLimitType,
           'max_guests': overallLimit,
@@ -635,6 +651,8 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                           }
                         });
                       },
+                      accessMode: _vipAccessMode,
+                      onAccessModeChanged: (val) => setState(() => _vipAccessMode = val),
                       price: _isPaidEvent 
                           ? (_pricingType == 'custom' ? _vipPriceController.text : _generalPriceController.text) 
                           : null,
@@ -664,6 +682,8 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                           }
                         });
                       },
+                      accessMode: _regularAccessMode,
+                      onAccessModeChanged: (val) => setState(() => _regularAccessMode = val),
                       price: _isPaidEvent 
                           ? (_pricingType == 'custom' ? _regularPriceController.text : _generalPriceController.text) 
                           : null,
@@ -902,6 +922,14 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
             ),
 
             if (_privateEnabled) ...[
+              const SizedBox(height: 16),
+              Divider(color: Colors.white.withOpacity(0.1)),
+              const SizedBox(height: 12),
+              _buildWhoCanAccessSelector(
+                color: color,
+                selectedMode: _privateAccessMode,
+                onChanged: (val) => setState(() => _privateAccessMode = val),
+              ),
               const SizedBox(height: 16),
               Divider(color: Colors.white.withOpacity(0.1)),
               const SizedBox(height: 14),
@@ -1292,6 +1320,8 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
     String? price,
     required bool isEnabled,
     required ValueChanged<bool> onToggle,
+    required String accessMode,
+    required ValueChanged<String> onAccessModeChanged,
   }) {
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 250),
@@ -1393,6 +1423,153 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                   ),
               ],
             ),
+            if (isEnabled) ...[
+              const SizedBox(height: 14),
+              Divider(color: Colors.white.withOpacity(0.08), height: 1),
+              const SizedBox(height: 12),
+              _buildWhoCanAccessSelector(
+                color: color,
+                selectedMode: accessMode,
+                onChanged: onAccessModeChanged,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWhoCanAccessSelector({
+    required Color color,
+    required String selectedMode,
+    required ValueChanged<String> onChanged,
+  }) {
+    final bool isInvitedOnly = selectedMode == 'who_invited';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.shield_outlined, color: color, size: 15),
+                const SizedBox(width: 6),
+                const Text(
+                  "Who Can Access",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: (isInvitedOnly ? Colors.amber : color).withOpacity(0.16),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: (isInvitedOnly ? Colors.amber : color).withOpacity(0.45),
+                ),
+              ),
+              child: Text(
+                isInvitedOnly ? "INVITED ONLY" : "WHO GET",
+                style: TextStyle(
+                  color: isInvitedOnly ? Colors.amber : color,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _whoAccessOptionCard(
+                title: "Who Get",
+                subtitle: "Anyone with code",
+                icon: Icons.vpn_key_rounded,
+                color: color,
+                selected: !isInvitedOnly,
+                onTap: () => onChanged('who_get'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _whoAccessOptionCard(
+                title: "Who Invited",
+                subtitle: "Owner invited only",
+                icon: Icons.mail_lock_rounded,
+                color: color,
+                selected: isInvitedOnly,
+                onTap: () => onChanged('who_invited'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _whoAccessOptionCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? color.withOpacity(0.18) : Colors.white.withOpacity(0.04),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? color : Colors.white.withOpacity(0.1),
+            width: selected ? 1.4 : 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: selected ? color : Colors.white54, size: 17),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: selected ? Colors.white : Colors.white70,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.5),
+                      fontSize: 10,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_circle_rounded, color: color, size: 15),
           ],
         ),
       ),

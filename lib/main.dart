@@ -8,8 +8,8 @@ import 'services/notification_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(
-    url: 'https://hzsnfzunuhiprcysxdmo.supabase.co',
-    publishableKey: 'sb_publishable_7I6p9I6MCtDlAX-8ymdtNQ_NVVvAUCJ',
+    url: 'https://uaydddyqquwzaekwckzb.supabase.co',
+    publishableKey: 'sb_publishable_EVrpP5BrBqo8VHQ0U1YZ8g_3nHz1zaR',
   );
   await NotificationService.instance.init();
   runApp(const MyApp());
@@ -72,3 +72,4 @@ class AuthWrapper extends StatelessWidget {
     );
   }
 }
+

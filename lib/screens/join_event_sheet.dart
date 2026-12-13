@@ -49,6 +49,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
       final client = SupabaseService.instance.client;
       Map<String, dynamic>? matchedData;
       String? referrerRequestId;
+      List<String> invitedTiers = [];
 
       // 1. Lookup event by access code, UUID, or personal referral sub-code via secure RPC
       //    (works for both Public and Private events regardless of RLS)
@@ -61,6 +62,10 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           final map = Map<String, dynamic>.from(rpcRes);
           final refReq = map['referral_request'];
           final evt = map['event'];
+          final rawInvited = map['invited_tiers'];
+          if (rawInvited is List) {
+            invitedTiers = rawInvited.map((e) => e.toString().toLowerCase()).toList();
+          }
 
           if (refReq is Map) {
             final referrerData = Map<String, dynamic>.from(refReq);
@@ -260,6 +265,52 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           color: Colors.amber,
         );
         return;
+      }
+
+      // ── 1b. Enforce "Who Can Access" (Who Get vs Who Invited) ──
+      final String requestedTierKey = isVip ? 'vip' : (isPrv ? 'private' : 'regular');
+      final String accessMode = isVip
+          ? (matchedData['vip_access_mode'] ?? 'who_get').toString()
+          : (isPrv
+              ? (matchedData['private_access_mode'] ?? 'who_get').toString()
+              : (matchedData['regular_access_mode'] ?? 'who_get').toString());
+
+      if (accessMode == 'who_invited') {
+        bool isInvitedForTier = user != null && invitedTiers.contains(requestedTierKey);
+        if (!isInvitedForTier && user != null) {
+          try {
+            final invRows = await client
+                .from('invitations')
+                .select('code_type, status')
+                .eq('event_id', docId)
+                .eq('recipient_id', user.id);
+            for (final inv in invRows) {
+              final st = (inv['status'] ?? '').toString();
+              final ct = (inv['code_type'] ?? '').toString().toLowerCase();
+              if (ct == requestedTierKey && (st == 'Pending' || st == 'Accepted')) {
+                isInvitedForTier = true;
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+
+        if (!isInvitedForTier) {
+          if (mounted) {
+            setState(() { _isLoading = false; });
+            final tierLabel = requestedTierKey == 'vip'
+                ? 'VIP'
+                : (requestedTierKey == 'private' ? 'Private' : 'Regular');
+            TopBanner.show(
+              context,
+              title: "Invite Only",
+              message: "Only guests directly invited by the event owner can use this $tierLabel code.",
+              icon: Icons.mail_lock_rounded,
+              color: Colors.redAccent,
+            );
+          }
+          return;
+        }
       }
 
       // ── 2. Check Guest Capacity Limit ───────────────────────
@@ -472,6 +523,21 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
         }
 
         final String tierKey = isVip ? 'vip' : (isPrv ? 'private' : 'regular');
+
+        if (user != null) {
+          try {
+            await client
+                .from('invitations')
+                .update({
+                  'status': 'Accepted',
+                  'updated_at': DateTime.now().toUtc().toIso8601String(),
+                })
+                .eq('event_id', docId)
+                .eq('recipient_id', user.id)
+                .eq('code_type', tierKey)
+                .eq('status', 'Pending');
+          } catch (_) {}
+        }
 
         if (!requiresApproval && user != null) {
           await client.rpc('add_event_attendee', params: {
