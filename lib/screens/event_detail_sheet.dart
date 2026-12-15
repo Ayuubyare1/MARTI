@@ -53,9 +53,12 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
             if (!mounted) return;
             final uid = SupabaseService.instance.currentUserId ?? '';
             final matching = rows
-                .where((r) =>
-                    (r['applicant_id'] ?? '').toString() == uid &&
-                    (r['status'] ?? '').toString() != 'Rejected')
+                .where((r) {
+                  final st = (r['status'] ?? '').toString();
+                  return (r['applicant_id'] ?? '').toString() == uid &&
+                      st != 'Rejected' &&
+                      st != 'Left';
+                })
                 .toList();
             setState(() {
               _myRequest = matching.isNotEmpty ? matching.first : null;
@@ -794,22 +797,26 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                               final bool isScannedIn = myReqData['is_scanned'] == true;
                               final bool reinviteStopped = myReqData['reinvite_stopped'] == true;
                               final String codeUsed = (myReqData['code_used'] ?? '').toString().toUpperCase();
-                              final String personalSubCode = (myReqData['personal_referral_code'] ?? '').toString().toUpperCase();
+                              final String rawSubCode = (myReqData['personal_referral_code'] ?? '').toString().toUpperCase();
                               final bool joinedViaReferral = codeUsed.startsWith('REF-');
-                              final bool canUseReferral = !joinedViaReferral && personalSubCode.isNotEmpty && !reinviteStopped;
+                              final bool allowReferral = item['allowReferral'] == true;
+                              final String upperVipCode = vipCode.toUpperCase();
+                              final String upperRegularCode = regularCode.toUpperCase();
+                              final String upperPrivateCode = privateCode.toUpperCase();
+                              final bool isDirectPrivate = allowReferral &&
+                                  !joinedViaReferral &&
+                                  ((upperPrivateCode.isNotEmpty && codeUsed == upperPrivateCode) ||
+                                      (codeUsed.isEmpty && rawSubCode.startsWith('REF-')));
+                              final String personalSubCode =
+                                  (isDirectPrivate && rawSubCode.startsWith('REF-')) ? rawSubCode : '';
+                              final bool canUseReferral = isDirectPrivate && personalSubCode.isNotEmpty && !reinviteStopped;
                               final String displayCode = codeUsed.isNotEmpty
                                   ? codeUsed
-                                  : (privateCode.isNotEmpty
-                                      ? privateCode.toUpperCase()
-                                      : (!reinviteStopped && personalSubCode.isNotEmpty ? personalSubCode : 'PRIVATE'));
+                                  : (upperPrivateCode.isNotEmpty ? upperPrivateCode : 'PENDING');
 
                               // Determine Code Type
                               String codeTypeLabel = "Registered Guest";
                               Color codeTypeColor = const Color(0xFF6366F1);
-                              
-                              final String upperVipCode = vipCode.toUpperCase();
-                              final String upperRegularCode = regularCode.toUpperCase();
-                              final String upperPrivateCode = privateCode.toUpperCase();
 
                               if (displayCode == upperVipCode && upperVipCode.isNotEmpty) {
                                 codeTypeLabel = "VIP Access";
@@ -817,7 +824,9 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                               } else if (displayCode == upperRegularCode && upperRegularCode.isNotEmpty) {
                                 codeTypeLabel = "Regular Access";
                                 codeTypeColor = const Color(0xFF00C9FF);
-                              } else if ((displayCode == upperPrivateCode && upperPrivateCode.isNotEmpty) || personalSubCode.isNotEmpty || displayCode.startsWith('REF-')) {
+                              } else if ((displayCode == upperPrivateCode && upperPrivateCode.isNotEmpty) ||
+                                  displayCode.startsWith('REF-') ||
+                                  isDirectPrivate) {
                                 codeTypeLabel = "Private Access";
                                 codeTypeColor = const Color(0xFFFC466B);
                               }

@@ -147,11 +147,13 @@ class _ScannerScreenState extends State<ScannerScreen>
         final String status = (myReqData['status'] ?? 'Pending').toString();
         final String codeUsed = (myReqData['code_used'] ?? '').toString();
 
-        if (status == 'Rejected') {
+        if (status == 'Rejected' || status == 'Left') {
           _showResult(
             title: 'Access Denied',
-            message: 'Your request to join "$eventTitle" was declined by the host.',
-            label: 'Rejected',
+            message: status == 'Left'
+                ? 'You left "$eventTitle". Please rejoin with a valid code first.'
+                : 'Your request to join "$eventTitle" was declined by the host.',
+            label: status,
             labelColor: Colors.redAccent,
             success: false,
           );

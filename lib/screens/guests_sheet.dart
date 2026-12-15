@@ -17,13 +17,14 @@ class GuestsSheet extends StatefulWidget {
 
 class _GuestsSheetState extends State<GuestsSheet> {
   String _filter = "Requests";
-  final List<String> _filters = ["All", "Requests", "Regular", "VIP", "Private"];
+  final List<String> _filters = ["All", "Requests", "Regular", "VIP", "Private", "Left"];
   String _searchQuery = "";
   final TextEditingController _searchController = TextEditingController();
   StreamSubscription? _requestsSubscription;
   bool _isLoadingRealData = true;
 
   final List<Map<String, dynamic>> _guests = [];
+  final List<Map<String, dynamic>> _leftGuests = [];
   final Set<String> _expandedInviterIds = <String>{};
 
   @override
@@ -38,6 +39,7 @@ class _GuestsSheetState extends State<GuestsSheet> {
     final vipCode = (widget.event['vipCode'] ?? '').toString().trim();
     final regularCode = (widget.event['regularCode'] ?? '').toString().trim();
     final privateCode = (widget.event['privateCode'] ?? '').toString().trim();
+    final bool allowReferral = widget.event['allowReferral'] == true;
 
     setState(() { _isLoadingRealData = true; });
 
@@ -46,6 +48,7 @@ class _GuestsSheetState extends State<GuestsSheet> {
         .stream(primaryKey: ['id'])
         .listen((rows) {
       final List<Map<String, dynamic>> matchedGuests = [];
+      final List<Map<String, dynamic>> matchedLeft = [];
       final Set<String> allRefCodes = <String>{};
 
       for (var data in rows) {
@@ -60,17 +63,16 @@ class _GuestsSheetState extends State<GuestsSheet> {
             (privateCode.isNotEmpty && codeUsed.toUpperCase() == privateCode.toUpperCase());
 
         if (isMatch) {
-          final String status = data['status'] == 'Accepted'
+          final String rawStatus = (data['status'] ?? 'Pending').toString();
+          if (rawStatus == 'Rejected') continue;
+
+          final String status = rawStatus == 'Accepted'
               ? 'Confirmed'
-              : (data['status'] == 'Rejected' ? 'Rejected' : 'Pending');
-          if (status == 'Rejected') continue;
+              : (rawStatus == 'Left' ? 'Left' : 'Pending');
 
           final String rawName = (data['applicant_display_name'] ?? '').toString().trim();
           final String name = rawName.isNotEmpty ? rawName : 'Guest User';
           final String personalRefUp = (data['personal_referral_code'] ?? '').toString().trim().toUpperCase();
-          if (personalRefUp.isNotEmpty) {
-            allRefCodes.add(personalRefUp);
-          }
 
           final String codeType = SupabaseService.resolveCodeTier(
             codeUsed: codeUsed,
@@ -80,20 +82,40 @@ class _GuestsSheetState extends State<GuestsSheet> {
             privateCode: privateCode,
           );
 
-          matchedGuests.add({
+          final bool isDirectPrivate = codeType == 'Private' && !codeUsed.toUpperCase().startsWith('REF-');
+          final String effectiveRef = (allowReferral && isDirectPrivate && personalRefUp.startsWith('REF-'))
+              ? personalRefUp
+              : '';
+
+          if (status != 'Left' && effectiveRef.isNotEmpty) {
+            allRefCodes.add(effectiveRef);
+          }
+
+          final guestItem = <String, dynamic>{
             "docId": data['id'],
             "name": name,
             "code": codeType,
             "codeUsed": codeUsed,
-            "personalReferralCode": personalRefUp,
+            "personalReferralCode": effectiveRef,
             "status": status,
             "scanned": data['is_scanned'] == true,
+            "wasRemovedBefore": data['was_removed_before'] == true,
             "applicantId": data['applicant_id'],
             "eventId": docEventId,
             "reinvited": data['reinvited'] ?? 0,
             "reinviteLimit": data['reinvite_limit'] ?? 2,
             "reinviteStopped": data['reinvite_stopped'] ?? false,
-          });
+          };
+
+          if (status == 'Left') {
+            matchedLeft.add({
+              ...guestItem,
+              "canReinvite": false,
+              "reinvitedGuests": <Map<String, dynamic>>[],
+            });
+          } else {
+            matchedGuests.add(guestItem);
+          }
         }
       }
 
@@ -116,12 +138,13 @@ class _GuestsSheetState extends State<GuestsSheet> {
         final String usedUp = (g['codeUsed'] ?? '').toString().trim().toUpperCase();
         final String pRef = (g['personalReferralCode'] ?? '').toString().trim().toUpperCase();
         final bool joinedViaRef = usedUp.startsWith('REF-');
+        final bool isDirectPrivate = g['code'] == 'Private' && !joinedViaRef;
         final List<Map<String, dynamic>> children = pRef.isNotEmpty ? (childrenByRefCode[pRef] ?? []) : [];
 
         realList.add({
           ...g,
-          // People who joined via REF-... MUST NOT have re-invite capability
-          "canReinvite": !joinedViaRef && pRef.isNotEmpty,
+          // Only direct Private Code holders when allowReferral is ON get re-invite capability
+          "canReinvite": allowReferral && isDirectPrivate && pRef.startsWith('REF-'),
           "reinvitedGuests": children,
           "reinvited": children.length,
         });
@@ -131,6 +154,8 @@ class _GuestsSheetState extends State<GuestsSheet> {
         setState(() {
           _guests.clear();
           _guests.addAll(realList);
+          _leftGuests.clear();
+          _leftGuests.addAll(matchedLeft);
           _isLoadingRealData = false;
         });
       }
@@ -226,7 +251,9 @@ class _GuestsSheetState extends State<GuestsSheet> {
 
   List<Map<String, dynamic>> get _filtered {
     List<Map<String, dynamic>> result;
-    if (_filter == "All") {
+    if (_filter == "Left") {
+      result = _leftGuests;
+    } else if (_filter == "All") {
       result = _guests;
     } else if (_filter == "Requests") {
       result = _guests.where((g) {
@@ -254,6 +281,7 @@ class _GuestsSheetState extends State<GuestsSheet> {
     switch (code) {
       case "VIP": return const Color(0xFFFDBB2D);
       case "Private": return const Color(0xFFFC466B);
+      case "Left": return Colors.blueGrey.shade300;
       default: return const Color(0xFF00C9FF);
     }
   }
@@ -1088,18 +1116,42 @@ class _GuestsSheetState extends State<GuestsSheet> {
                     decoration: BoxDecoration(
                       color: guest['status'] == 'Confirmed'
                           ? const Color(0xFF92FE9D).withOpacity(0.15)
-                          : Colors.orange.withOpacity(0.15),
+                          : (guest['status'] == 'Left'
+                              ? Colors.blueGrey.withOpacity(0.22)
+                              : Colors.orange.withOpacity(0.15)),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       guest['status'],
                       style: TextStyle(
-                        color: guest['status'] == 'Confirmed' ? const Color(0xFF92FE9D) : Colors.orange,
+                        color: guest['status'] == 'Confirmed'
+                            ? const Color(0xFF92FE9D)
+                            : (guest['status'] == 'Left' ? Colors.blueGrey.shade200 : Colors.orange),
                         fontSize: 10.5,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
+                  if (guest['wasRemovedBefore'] == true)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.redAccent.withOpacity(0.18),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.redAccent.withOpacity(0.45)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.history_rounded, color: Colors.redAccent, size: 11),
+                          SizedBox(width: 4),
+                          Text(
+                            "Removed Earlier",
+                            style: TextStyle(color: Colors.redAccent, fontSize: 10, fontWeight: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (canReinvite)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1173,7 +1225,7 @@ class _GuestsSheetState extends State<GuestsSheet> {
               ),
             ],
           )
-        else
+        else if (guest['status'] == 'Confirmed')
           GestureDetector(
             onTap: () => _confirmRemove(guest),
             child: Tooltip(

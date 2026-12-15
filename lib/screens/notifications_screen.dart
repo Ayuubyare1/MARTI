@@ -437,6 +437,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                             'applicantName': applicantName.isNotEmpty ? applicantName : 'Guest User',
                                             'codeUsed': codeUsed,
                                             'codeType': codeType,
+                                            'wasRemovedBefore': data['was_removed_before'] == true,
                                             'timestamp': SupabaseService.parseTimestamp(data['created_at']),
                                           });
                                         }
@@ -817,16 +818,34 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFDBB2D).withOpacity(0.18),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            "Join Request",
-                            style: TextStyle(color: Color(0xFFFDBB2D), fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFDBB2D).withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                "Join Request",
+                                style: TextStyle(color: Color(0xFFFDBB2D), fontSize: 11, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            if (item['wasRemovedBefore'] == true)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.redAccent.withOpacity(0.18),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: Colors.redAccent.withOpacity(0.45)),
+                                ),
+                                child: const Text(
+                                  "Removed Earlier",
+                                  style: TextStyle(color: Colors.redAccent, fontSize: 10.5, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                          ],
                         ),
                         Text(timeStr, style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12)),
                       ],

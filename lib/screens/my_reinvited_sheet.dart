@@ -157,9 +157,12 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                     .eq('event_id', eventId),
                 builder: (context, userReqSnap) {
                   final userReqDocs = (userReqSnap.data ?? [])
-                      .where((r) =>
-                          (r['applicant_id'] ?? '').toString() == user.id &&
-                          (r['status'] ?? '').toString() != 'Rejected')
+                      .where((r) {
+                        final st = (r['status'] ?? '').toString();
+                        return (r['applicant_id'] ?? '').toString() == user.id &&
+                            st != 'Rejected' &&
+                            st != 'Left';
+                      })
                       .toList();
                   Map<String, dynamic>? userReqData;
                   String personalReferralCode = "";
@@ -175,19 +178,30 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                     limit = (userReqData['reinvite_limit'] as num?)?.toInt() ?? (widget.event['referralLimit'] as num?)?.toInt() ?? 2;
                   }
 
+                  final bool allowReferral = widget.event['allowReferral'] == true;
+                  final String eventPrivateCode = (widget.event['privateCode'] ?? '').toString().trim().toUpperCase();
                   final bool joinedViaReferral = codeUsed.startsWith('REF-');
-                  final bool canReinvite = personalReferralCode.isNotEmpty && !reinviteStopped && !joinedViaReferral;
+                  final bool isDirectPrivate = allowReferral &&
+                      !joinedViaReferral &&
+                      (eventPrivateCode.isEmpty || codeUsed == eventPrivateCode);
+                  final String validRefCode = (isDirectPrivate && personalReferralCode.toUpperCase().startsWith('REF-'))
+                      ? personalReferralCode
+                      : '';
+                  final bool canReinvite = validRefCode.isNotEmpty && !reinviteStopped;
 
                   return StreamBuilder<List<Map<String, dynamic>>>(
-                    stream: personalReferralCode.isNotEmpty && !joinedViaReferral
+                    stream: validRefCode.isNotEmpty
                         ? Supabase.instance.client
                             .from('requests')
                             .stream(primaryKey: ['id'])
-                            .eq('code_used', personalReferralCode)
+                            .eq('code_used', validRefCode)
                         : const Stream.empty(),
                     builder: (context, guestsSnap) {
                       final guestDocs = (guestsSnap.data ?? [])
-                          .where((gData) => (gData['status'] ?? '').toString() != 'Rejected')
+                          .where((gData) {
+                            final st = (gData['status'] ?? '').toString();
+                            return st != 'Rejected' && st != 'Left';
+                          })
                           .toList();
                       final List<Map<String, dynamic>> reinvitedGuests = guestDocs.map((gData) {
                         final String rawName = (gData['applicant_display_name'] ?? '').toString().trim();

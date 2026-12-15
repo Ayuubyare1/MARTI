@@ -56,6 +56,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
       Map<String, dynamic>? matchedData;
       String? referrerRequestId;
       List<String> invitedTiers = [];
+      bool wasRemovedBefore = false;
 
       // 1. Lookup event by access code, UUID, or personal referral sub-code via secure RPC
       //    (works for both Public and Private events regardless of RLS)
@@ -72,6 +73,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           if (rawInvited is List) {
             invitedTiers = rawInvited.map((e) => e.toString().toLowerCase()).toList();
           }
+          wasRemovedBefore = map['was_removed_before'] == true;
 
           if (refReq is Map) {
             final referrerData = Map<String, dynamic>.from(refReq);
@@ -400,6 +402,8 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
       final double ticketPrice = double.tryParse(rawPriceStr.replaceAll(RegExp(r'[^0-9.]'), '').trim()) ?? 0.0;
       final bool isPaidEvent = isPaidFlag || ticketPrice > 0.0;
 
+      final bool effectiveRequiresApproval = requiresApproval || wasRemovedBefore;
+
       // ── MARTIWOLLET Payment Flow (Strict: Must pay to join!) ───────
       if (isPaidEvent && ticketPrice > 0.0) {
         setState(() { _isLoading = false; });
@@ -513,7 +517,8 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           'reinvite_limit': referralLimit,
           'reinvited': 0,
           'reinvite_stopped': false,
-          'status': requiresApproval ? 'Pending' : 'Accepted',
+          'was_removed_before': wasRemovedBefore,
+          'status': effectiveRequiresApproval ? 'Pending' : 'Accepted',
           'is_paid': isPaidEvent,
           'ticket_price': ticketPrice,
           'payment_method': isPaidEvent ? 'MARTIWOLLET' : 'Free',
@@ -545,7 +550,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           } catch (_) {}
         }
 
-        if (!requiresApproval && user != null) {
+        if (!effectiveRequiresApproval && user != null) {
           await client.rpc('add_event_attendee', params: {
             'p_event_id': docId,
             'p_user_id': user.id,
@@ -563,11 +568,15 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
         if (eventCreatorId.isNotEmpty) {
           await SupabaseService.instance.sendNotification(
             recipientId: eventCreatorId,
-            title: requiresApproval ? "Join Request" : "New Guest",
-            message: requiresApproval
-                ? "$applicantDisplayName requested to join '$eventTitle'."
-                : "$applicantDisplayName joined '$eventTitle'.",
-            type: requiresApproval ? "request" : "event",
+            title: wasRemovedBefore
+                ? "Rejoin Request (Removed Earlier)"
+                : (effectiveRequiresApproval ? "Join Request" : "New Guest"),
+            message: wasRemovedBefore
+                ? "$applicantDisplayName (previously removed) requested to join '$eventTitle'."
+                : (effectiveRequiresApproval
+                    ? "$applicantDisplayName requested to join '$eventTitle'."
+                    : "$applicantDisplayName joined '$eventTitle'."),
+            type: effectiveRequiresApproval ? "request" : "event",
             eventId: docId,
             eventTitle: eventTitle,
             requestId: insertedReq['id']?.toString(),
@@ -575,14 +584,34 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           );
         }
         NotificationService.instance.syncEventRemindersAndSchedule();
-      } catch (_) {}
+      } catch (e) {
+        if (mounted) {
+          setState(() { _isLoading = false; });
+          TopBanner.show(
+            context,
+            title: "Cannot Join",
+            message: e.toString().replaceFirst('PostgrestException(message: ', '').split(', code:').first,
+            icon: Icons.block_rounded,
+            color: Colors.redAccent,
+          );
+        }
+        return;
+      }
 
       if (!mounted) return;
       final navContext = context;
       Navigator.pop(navContext);
 
-      // Show payment banner if paid
-      if (isPaidEvent) {
+      // Show removed-earlier warning or payment banner
+      if (wasRemovedBefore) {
+        TopBanner.show(
+          navContext,
+          title: "Removed Earlier — Request Pending",
+          message: "You were previously removed by the host. Wait in Requests for host approval.",
+          icon: Icons.history_rounded,
+          color: Colors.amber,
+        );
+      } else if (isPaidEvent) {
         TopBanner.show(
           navContext,
           title: "Payment Successful",
@@ -601,7 +630,8 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
         date: date,
         time: time,
         location: location,
-        requiresApproval: requiresApproval,
+        requiresApproval: effectiveRequiresApproval,
+        wasRemovedBefore: wasRemovedBefore,
         allowRefund: allowRefund,
         isPaidEvent: isPaidEvent,
       );
@@ -630,6 +660,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
     required String time,
     required String location,
     required bool requiresApproval,
+    bool wasRemovedBefore = false,
     required bool allowRefund,
     required bool isPaidEvent,
   }) {
@@ -825,7 +856,9 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                requiresApproval ? "Request Sent!" : "Event Joined!",
+                                wasRemovedBefore
+                                    ? "Removed Earlier — Request Pending"
+                                    : (requiresApproval ? "Request Sent!" : "Event Joined!"),
                                 style: TextStyle(
                                   color: requiresApproval ? const Color(0xFFFDBB2D) : const Color(0xFF92FE9D),
                                   fontWeight: FontWeight.w900,
@@ -834,9 +867,11 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                requiresApproval
-                                    ? "Your request was delivered to $hostName. Waiting for host approval."
-                                    : "You are officially on the guest list for $title!",
+                                wasRemovedBefore
+                                    ? "You were previously removed by $hostName. Your rejoin request is waiting in the host's Requests list for approval."
+                                    : (requiresApproval
+                                        ? "Your request was delivered to $hostName. Waiting for host approval."
+                                        : "You are officially on the guest list for $title!"),
                                 style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 12, height: 1.3),
                               ),
                             ],
