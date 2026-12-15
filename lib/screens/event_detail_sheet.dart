@@ -59,7 +59,13 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                       st != 'Rejected' &&
                       st != 'Left';
                 })
-                .toList();
+                .toList()
+              ..sort((a, b) {
+                final aDt = SupabaseService.parseTimestamp(a['created_at']);
+                final bDt = SupabaseService.parseTimestamp(b['created_at']);
+                if (aDt == null || bDt == null) return 0;
+                return bDt.compareTo(aDt);
+              });
             setState(() {
               _myRequest = matching.isNotEmpty ? matching.first : null;
               _loadingMyRequest = false;
@@ -809,7 +815,10 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                       (codeUsed.isEmpty && rawSubCode.startsWith('REF-')));
                               final String personalSubCode =
                                   (isDirectPrivate && rawSubCode.startsWith('REF-')) ? rawSubCode : '';
-                              final bool canUseReferral = isDirectPrivate && personalSubCode.isNotEmpty && !reinviteStopped;
+                              final bool canUseReferral = (myReqData['status'] ?? '').toString() == 'Accepted' &&
+                                  isDirectPrivate &&
+                                  personalSubCode.isNotEmpty &&
+                                  !reinviteStopped;
                               final String displayCode = codeUsed.isNotEmpty
                                   ? codeUsed
                                   : (upperPrivateCode.isNotEmpty ? upperPrivateCode : 'PENDING');

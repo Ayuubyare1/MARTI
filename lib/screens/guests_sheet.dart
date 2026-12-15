@@ -48,10 +48,19 @@ class _GuestsSheetState extends State<GuestsSheet> {
         .stream(primaryKey: ['id'])
         .listen((rows) {
       final List<Map<String, dynamic>> matchedGuests = [];
-      final List<Map<String, dynamic>> matchedLeft = [];
+      final List<Map<String, dynamic>> rawLeftRows = [];
       final Set<String> allRefCodes = <String>{};
+      final Set<String> activeApplicantIds = <String>{};
 
-      for (var data in rows) {
+      final sortedRows = List<Map<String, dynamic>>.from(rows)
+        ..sort((a, b) {
+          final aDt = SupabaseService.parseTimestamp(a['created_at']);
+          final bDt = SupabaseService.parseTimestamp(b['created_at']);
+          if (aDt == null || bDt == null) return 0;
+          return bDt.compareTo(aDt);
+        });
+
+      for (var data in sortedRows) {
         final String docEventId = (data['event_id'] ?? '').toString();
         final String docEventTitle = (data['event_title'] ?? '').toString();
         final String codeUsed = (data['code_used'] ?? '').toString().trim();
@@ -70,6 +79,7 @@ class _GuestsSheetState extends State<GuestsSheet> {
               ? 'Confirmed'
               : (rawStatus == 'Left' ? 'Left' : 'Pending');
 
+          final String applicantId = (data['applicant_id'] ?? '').toString().trim();
           final String rawName = (data['applicant_display_name'] ?? '').toString().trim();
           final String name = rawName.isNotEmpty ? rawName : 'Guest User';
           final String personalRefUp = (data['personal_referral_code'] ?? '').toString().trim().toUpperCase();
@@ -81,6 +91,18 @@ class _GuestsSheetState extends State<GuestsSheet> {
             regularCode: regularCode,
             privateCode: privateCode,
           );
+
+          final String removedCodeUsed = (data['removed_code_used'] ?? '').toString().trim();
+          final String removedTierRaw = (data['removed_tier_name'] ?? '').toString().trim();
+          final String removedCodeType = (removedCodeUsed.isNotEmpty || removedTierRaw.isNotEmpty)
+              ? SupabaseService.resolveCodeTier(
+                  codeUsed: removedCodeUsed,
+                  tierName: removedTierRaw,
+                  vipCode: vipCode,
+                  regularCode: regularCode,
+                  privateCode: privateCode,
+                )
+              : '';
 
           final bool isDirectPrivate = codeType == 'Private' && !codeUsed.toUpperCase().startsWith('REF-');
           final String effectiveRef = (allowReferral && isDirectPrivate && personalRefUp.startsWith('REF-'))
@@ -99,8 +121,10 @@ class _GuestsSheetState extends State<GuestsSheet> {
             "personalReferralCode": effectiveRef,
             "status": status,
             "scanned": data['is_scanned'] == true,
-            "wasRemovedBefore": data['was_removed_before'] == true,
-            "applicantId": data['applicant_id'],
+            "wasRemovedBefore": status != 'Left' && data['was_removed_before'] == true,
+            "removedCodeUsed": status != 'Left' ? removedCodeUsed : '',
+            "removedCodeType": status != 'Left' ? removedCodeType : '',
+            "applicantId": applicantId,
             "eventId": docEventId,
             "reinvited": data['reinvited'] ?? 0,
             "reinviteLimit": data['reinvite_limit'] ?? 2,
@@ -108,15 +132,30 @@ class _GuestsSheetState extends State<GuestsSheet> {
           };
 
           if (status == 'Left') {
-            matchedLeft.add({
+            rawLeftRows.add({
               ...guestItem,
               "canReinvite": false,
               "reinvitedGuests": <Map<String, dynamic>>[],
             });
           } else {
+            if (applicantId.isNotEmpty) {
+              activeApplicantIds.add(applicantId);
+            }
             matchedGuests.add(guestItem);
           }
         }
+      }
+
+      // Only show users in "Left" who have NOT rejoined (one latest entry per user)
+      final Set<String> seenLeftApplicants = <String>{};
+      final List<Map<String, dynamic>> matchedLeft = [];
+      for (final leftItem in rawLeftRows) {
+        final String aid = (leftItem['applicantId'] ?? '').toString();
+        if (aid.isNotEmpty) {
+          if (activeApplicantIds.contains(aid)) continue;
+          if (!seenLeftApplicants.add(aid)) continue;
+        }
+        matchedLeft.add(leftItem);
       }
 
       // Separate guests who joined via a REF-... sub-code into dropdowns under their inviter
@@ -797,7 +836,9 @@ class _GuestsSheetState extends State<GuestsSheet> {
                                 Text(
                                   _filter == "Requests"
                                       ? "When users enter invitation codes requiring approval, their requests will show up here live."
-                                      : "No attendees have registered for this event yet.",
+                                      : (_filter == "Left"
+                                          ? "No guests have voluntarily left this event."
+                                          : "No attendees have registered for this event yet."),
                                   textAlign: TextAlign.center,
                                   style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13, height: 1.5),
                                 ),
@@ -1152,6 +1193,19 @@ class _GuestsSheetState extends State<GuestsSheet> {
                         ],
                       ),
                     ),
+                  if (!canReinvite && guest['reinviteStopped'] == true && guest['status'] != 'Left')
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.withOpacity(0.35)),
+                      ),
+                      child: Text(
+                        "Re-invite Stopped",
+                        style: TextStyle(color: Colors.red.shade300, fontSize: 10, fontWeight: FontWeight.bold),
+                      ),
+                    ),
                   if (canReinvite)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1178,6 +1232,38 @@ class _GuestsSheetState extends State<GuestsSheet> {
                     ),
                 ],
               ),
+              if (guest['wasRemovedBefore'] == true && guest['status'] != 'Left') ...[
+                const SizedBox(height: 6),
+                Builder(
+                  builder: (context) {
+                    final String prevCode = (guest['removedCodeUsed'] ?? '').toString().trim();
+                    final String prevType = (guest['removedCodeType'] ?? '').toString().trim();
+                    final String nowCode = (guest['codeUsed'] ?? '').toString().trim();
+                    final String nowType = (guest['code'] ?? 'Regular').toString().trim();
+                    final String prevLabel = prevType.isNotEmpty && prevCode.isNotEmpty
+                        ? "$prevType • $prevCode"
+                        : (prevCode.isNotEmpty ? prevCode : (prevType.isNotEmpty ? prevType : "Unknown"));
+                    final String nowLabel = nowCode.isNotEmpty ? "$nowType • $nowCode" : nowType;
+
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.redAccent.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.redAccent.withOpacity(0.25)),
+                      ),
+                      child: Text(
+                        "Removed on: $prevLabel  →  Now: $nowLabel",
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ],
           ),
         ),

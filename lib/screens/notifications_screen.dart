@@ -427,6 +427,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                             privateCode: evt?['private_code']?.toString(),
                                           );
 
+                                          final String removedCodeUsed = (data['removed_code_used'] ?? '').toString().trim();
+                                          final String removedTierRaw = (data['removed_tier_name'] ?? '').toString().trim();
+                                          final String removedCodeType = (removedCodeUsed.isNotEmpty || removedTierRaw.isNotEmpty)
+                                              ? SupabaseService.resolveCodeTier(
+                                                  codeUsed: removedCodeUsed,
+                                                  tierName: removedTierRaw,
+                                                  vipCode: evt?['vip_code']?.toString(),
+                                                  regularCode: evt?['regular_code']?.toString(),
+                                                  privateCode: evt?['private_code']?.toString(),
+                                                )
+                                              : '';
+
                                           items.add({
                                             'isInvitationItem': false,
                                             'isRequestItem': true,
@@ -438,6 +450,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                             'codeUsed': codeUsed,
                                             'codeType': codeType,
                                             'wasRemovedBefore': data['was_removed_before'] == true,
+                                            'removedCodeUsed': removedCodeUsed,
+                                            'removedCodeType': removedCodeType,
                                             'timestamp': SupabaseService.parseTimestamp(data['created_at']),
                                           });
                                         }
@@ -870,6 +884,39 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         ],
                       ),
                     ),
+                    if (item['wasRemovedBefore'] == true) ...[
+                      const SizedBox(height: 8),
+                      Builder(
+                        builder: (context) {
+                          final String prevCode = (item['removedCodeUsed'] ?? '').toString().trim();
+                          final String prevType = (item['removedCodeType'] ?? '').toString().trim();
+                          final String nowCode = (item['codeUsed'] ?? '').toString().trim();
+                          final String nowType = (item['codeType'] ?? 'Regular').toString().trim();
+                          final String prevLabel = prevType.isNotEmpty && prevCode.isNotEmpty
+                              ? "$prevType • $prevCode"
+                              : (prevCode.isNotEmpty ? prevCode : (prevType.isNotEmpty ? prevType : "Unknown"));
+                          final String nowLabel = nowCode.isNotEmpty ? "$nowType • $nowCode" : nowType;
+
+                          return Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.redAccent.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: Colors.redAccent.withOpacity(0.3)),
+                            ),
+                            child: Text(
+                              "Removed on: $prevLabel  →  Now: $nowLabel",
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   ],
                 ),
               ),

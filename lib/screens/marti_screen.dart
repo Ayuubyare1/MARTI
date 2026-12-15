@@ -543,7 +543,7 @@ class _MartiScreenState extends State<MartiScreen> with TickerProviderStateMixin
                 final String eventTitle = (data['event_title'] ?? '').toString().toLowerCase();
                 final String status = (data['status'] ?? '').toString();
 
-                if (status != 'Rejected') {
+                if (status != 'Rejected' && status != 'Left') {
                   if (eventId.isNotEmpty) {
                     eventRequestsCountMap[eventId] = (eventRequestsCountMap[eventId] ?? 0) + 1;
                   }

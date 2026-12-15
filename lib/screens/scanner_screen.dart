@@ -124,12 +124,13 @@ class _ScannerScreenState extends State<ScannerScreen>
           return;
         }
 
-        // Find the current user's request for this event
+        // Find the current user's latest request for this event
         final myReqs = await client
             .from('requests')
             .select()
             .eq('event_id', scannedEventId)
-            .eq('applicant_id', user.id);
+            .eq('applicant_id', user.id)
+            .order('created_at', ascending: false);
 
         if (myReqs.isEmpty) {
           _showResult(
@@ -142,7 +143,13 @@ class _ScannerScreenState extends State<ScannerScreen>
           return;
         }
 
-        final myReqData = myReqs.first;
+        final myReqData = myReqs.firstWhere(
+          (r) {
+            final st = (r['status'] ?? '').toString();
+            return st != 'Rejected' && st != 'Left';
+          },
+          orElse: () => myReqs.first,
+        );
         final bool alreadyScanned = myReqData['is_scanned'] == true;
         final String status = (myReqData['status'] ?? 'Pending').toString();
         final String codeUsed = (myReqData['code_used'] ?? '').toString();

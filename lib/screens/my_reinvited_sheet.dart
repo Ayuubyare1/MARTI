@@ -163,7 +163,13 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                             st != 'Rejected' &&
                             st != 'Left';
                       })
-                      .toList();
+                      .toList()
+                    ..sort((a, b) {
+                      final aDt = SupabaseService.parseTimestamp(a['created_at']);
+                      final bDt = SupabaseService.parseTimestamp(b['created_at']);
+                      if (aDt == null || bDt == null) return 0;
+                      return bDt.compareTo(aDt);
+                    });
                   Map<String, dynamic>? userReqData;
                   String personalReferralCode = "";
                   String codeUsed = "";
@@ -187,7 +193,8 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
                   final String validRefCode = (isDirectPrivate && personalReferralCode.toUpperCase().startsWith('REF-'))
                       ? personalReferralCode
                       : '';
-                  final bool canReinvite = validRefCode.isNotEmpty && !reinviteStopped;
+                  final bool isAcceptedGuest = (userReqData?['status'] ?? '').toString() == 'Accepted';
+                  final bool canReinvite = isAcceptedGuest && validRefCode.isNotEmpty && !reinviteStopped;
 
                   return StreamBuilder<List<Map<String, dynamic>>>(
                     stream: validRefCode.isNotEmpty

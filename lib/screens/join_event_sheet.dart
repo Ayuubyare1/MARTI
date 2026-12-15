@@ -57,6 +57,8 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
       String? referrerRequestId;
       List<String> invitedTiers = [];
       bool wasRemovedBefore = false;
+      String removedCodeUsed = '';
+      String removedTierName = '';
 
       // 1. Lookup event by access code, UUID, or personal referral sub-code via secure RPC
       //    (works for both Public and Private events regardless of RLS)
@@ -74,6 +76,8 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
             invitedTiers = rawInvited.map((e) => e.toString().toLowerCase()).toList();
           }
           wasRemovedBefore = map['was_removed_before'] == true;
+          removedCodeUsed = (map['removed_code_used'] ?? '').toString().trim();
+          removedTierName = (map['removed_tier_name'] ?? '').toString().trim();
 
           if (refReq is Map) {
             final referrerData = Map<String, dynamic>.from(refReq);
@@ -518,6 +522,8 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           'reinvited': 0,
           'reinvite_stopped': false,
           'was_removed_before': wasRemovedBefore,
+          'removed_code_used': wasRemovedBefore ? removedCodeUsed : '',
+          'removed_tier_name': wasRemovedBefore ? removedTierName : '',
           'status': effectiveRequiresApproval ? 'Pending' : 'Accepted',
           'is_paid': isPaidEvent,
           'ticket_price': ticketPrice,
@@ -566,13 +572,26 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
 
         // Send real notification to event creator
         if (eventCreatorId.isNotEmpty) {
+          final String prevTierLabel = SupabaseService.resolveCodeTier(
+            codeUsed: removedCodeUsed,
+            tierName: removedTierName,
+            vipCode: vipCode,
+            regularCode: regCode,
+            privateCode: prvCode,
+          );
+          final String prevSummary = removedCodeUsed.isNotEmpty
+              ? "$prevTierLabel ($removedCodeUsed)"
+              : prevTierLabel;
+          final String nowTierLabel = isVip ? 'VIP' : (isPrv ? 'Private' : 'Regular');
+          final String nowSummary = "$nowTierLabel ($inputCode)";
+
           await SupabaseService.instance.sendNotification(
             recipientId: eventCreatorId,
             title: wasRemovedBefore
                 ? "Rejoin Request (Removed Earlier)"
                 : (effectiveRequiresApproval ? "Join Request" : "New Guest"),
             message: wasRemovedBefore
-                ? "$applicantDisplayName (previously removed) requested to join '$eventTitle'."
+                ? "$applicantDisplayName (removed earlier on $prevSummary) requested to join '$eventTitle' with $nowSummary."
                 : (effectiveRequiresApproval
                     ? "$applicantDisplayName requested to join '$eventTitle'."
                     : "$applicantDisplayName joined '$eventTitle'."),

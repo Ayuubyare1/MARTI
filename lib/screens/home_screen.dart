@@ -373,7 +373,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       for (final req in (myReqSnap.data ?? [])) {
                         final st = (req['status'] ?? '').toString();
                         final eid = (req['event_id'] ?? '').toString();
-                        if (st != 'Rejected' && eid.isNotEmpty) {
+                        if (st != 'Rejected' && st != 'Left' && eid.isNotEmpty) {
                           myJoinedEventIds.add(eid);
                         }
                       }
