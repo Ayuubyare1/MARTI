@@ -8,7 +8,13 @@ import '../widgets/top_banner.dart';
 
 class JoinEventSheet extends StatefulWidget {
   final String? initialCode;
-  const JoinEventSheet({super.key, this.initialCode});
+  final List<Map<String, dynamic>>? publicCodes;
+
+  const JoinEventSheet({
+    super.key,
+    this.initialCode,
+    this.publicCodes,
+  });
 
   @override
   State<JoinEventSheet> createState() => _JoinEventSheetState();
@@ -919,132 +925,256 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final codes = widget.publicCodes ?? const [];
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final maxHeight = MediaQuery.of(context).size.height * 0.90;
+    final currentInput = _codeController.text.trim().toUpperCase();
+
     return BackdropFilter(
       filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-      child: Container(
-        height: MediaQuery.of(context).size.height * 0.55,
-        decoration: BoxDecoration(
-          color: const Color(0xFF16161D).withOpacity(0.95),
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(40),
-            topRight: Radius.circular(40),
-          ),
-          border: Border.all(color: Colors.white.withOpacity(0.1)),
-        ),
-        child: Column(
-          children: [
-            const SizedBox(height: 12),
-            Center(
-              child: Container(
-                width: 50,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.3),
-                  borderRadius: BorderRadius.circular(10),
-                ),
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: const Color(0xFF16161D).withOpacity(0.96),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(36),
+                topRight: Radius.circular(36),
               ),
+              border: Border.all(color: Colors.white.withOpacity(0.1)),
             ),
-            const SizedBox(height: 30),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF00C9FF).withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.login_rounded, size: 40, color: Color(0xFF00C9FF)),
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              "Join an Event",
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-                letterSpacing: -0.5,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Enter your invitation code.",
-              style: TextStyle(
-                fontSize: 15,
-                color: Colors.white.withOpacity(0.6),
-              ),
-            ),
-            const SizedBox(height: 30),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32.0),
-              child: TextField(
-                controller: _codeController,
-                onChanged: (_) => setState(() {}),
-                textCapitalization: TextCapitalization.characters,
-                style: const TextStyle(
-                  color: Colors.white, 
-                  fontSize: 22, 
-                  letterSpacing: 2,
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-                decoration: InputDecoration(
-                  hintText: "ENTER CODE HERE",
-                  hintStyle: TextStyle(
-                    color: Colors.white.withOpacity(0.2),
-                    letterSpacing: 1.5,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  suffixIcon: _codeController.text.isNotEmpty
-                      ? IconButton(
-                          icon: Icon(Icons.clear_rounded, color: Colors.white.withOpacity(0.55), size: 20),
-                          onPressed: () {
-                            _codeController.clear();
-                            setState(() {});
-                          },
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: Colors.white.withOpacity(0.05),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    borderSide: const BorderSide(color: Color(0xFF00C9FF), width: 2),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 30),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32.0),
-              child: SizedBox(
-                width: double.infinity,
-                height: 60,
-                child: ElevatedButton(
-                  onPressed: _isLoading ? null : _submitCode,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF00C9FF),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    elevation: 10,
-                    shadowColor: const Color(0xFF00C9FF).withOpacity(0.5),
-                  ),
-                  child: _isLoading 
-                    ? const SizedBox(
-                        height: 24, width: 24, 
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3)
-                      )
-                    : const Text(
-                        "Join Now",
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 50,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.3),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                ),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF00C9FF).withOpacity(0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.login_rounded, size: 34, color: Color(0xFF00C9FF)),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    "Join an Event",
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    codes.length > 1
+                        ? "Choose one of the public codes below or type your own."
+                        : "Enter your invitation code.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white.withOpacity(0.6),
+                    ),
+                  ),
+
+                  if (codes.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        codes.length > 1 ? "Available Public Codes" : "Public Code",
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.75),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ...codes.map((c) {
+                      final String label = (c['label'] ?? 'Code').toString();
+                      final String code = (c['code'] ?? '').toString().trim().toUpperCase();
+                      final String rawPrice = (c['price'] ?? '').toString().trim();
+                      final Color accent = (c['color'] as Color?) ?? const Color(0xFF00C9FF);
+                      final bool hasPaid = rawPrice.isNotEmpty && rawPrice != '0';
+                      final String priceLabel = hasPaid ? "\$$rawPrice" : "Free";
+                      final bool isSelected = currentInput.isNotEmpty && currentInput == code;
+
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _codeController.text = code;
+                            _codeController.selection = TextSelection.fromPosition(
+                              TextPosition(offset: code.length),
+                            );
+                          });
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? accent.withOpacity(0.18)
+                                : Colors.white.withOpacity(0.045),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isSelected ? accent : Colors.white.withOpacity(0.12),
+                              width: isSelected ? 1.6 : 1.0,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: accent.withOpacity(0.18),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  label.toUpperCase(),
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  code,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                    letterSpacing: 1.4,
+                                    fontFamily: 'monospace',
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: (hasPaid ? const Color(0xFF10B981) : Colors.white).withOpacity(hasPaid ? 0.16 : 0.08),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  priceLabel,
+                                  style: TextStyle(
+                                    color: hasPaid ? const Color(0xFF10B981) : Colors.white70,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Icon(
+                                isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                color: isSelected ? accent : Colors.white.withOpacity(0.3),
+                                size: 20,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _codeController,
+                    onChanged: (_) => setState(() {}),
+                    scrollPadding: const EdgeInsets.only(bottom: 100),
+                    textCapitalization: TextCapitalization.characters,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      letterSpacing: 2,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    textAlign: TextAlign.center,
+                    decoration: InputDecoration(
+                      hintText: "ENTER CODE HERE",
+                      hintStyle: TextStyle(
+                        color: Colors.white.withOpacity(0.22),
+                        letterSpacing: 1.5,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      suffixIcon: _codeController.text.isNotEmpty
+                          ? IconButton(
+                              icon: Icon(Icons.clear_rounded, color: Colors.white.withOpacity(0.55), size: 20),
+                              onPressed: () {
+                                _codeController.clear();
+                                setState(() {});
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: Colors.white.withOpacity(0.06),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: BorderSide.none,
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: const BorderSide(color: Color(0xFF00C9FF), width: 2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: ElevatedButton(
+                      onPressed: _isLoading ? null : _submitCode,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF00C9FF),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        elevation: 10,
+                        shadowColor: const Color(0xFF00C9FF).withOpacity(0.5),
+                      ),
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 24,
+                              width: 24,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
+                            )
+                          : const Text(
+                              "Join Now",
+                              style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.bold),
+                            ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

@@ -117,11 +117,35 @@ class NotificationService {
       if (defaultTargetPlatform == TargetPlatform.android) {
         final androidImpl = _localPlugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
+        await androidImpl?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            _channelId,
+            _channelName,
+            description: _channelDesc,
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+          ),
+        );
         await androidImpl?.requestNotificationsPermission();
       }
     } catch (_) {
       _pluginReady = false;
     }
+  }
+
+  /// Requests OS notification permission once a live UI Activity is mounted
+  /// (required on Android 13+ so background/minimized banners are allowed).
+  Future<void> ensureNotificationPermission() async {
+    if (!_pluginReady) await init();
+    if (!_pluginReady || !_supportsLocalNotifications) return;
+    try {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final androidImpl = _localPlugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        await androidImpl?.requestNotificationsPermission();
+      }
+    } catch (_) {}
   }
 
   void _configureLocalTimeZone() {
