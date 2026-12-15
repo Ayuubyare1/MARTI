@@ -14,7 +14,35 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  String _activeFilter = "All"; // "All", "Requests", "Updates"
+  String _activeFilter = "All"; // "All", "Invites", "Requests", "Reminders", "Host Updates", "Activity"
+
+  String _categoryForItem(Map<String, dynamic> item) {
+    if (item['isInvitationItem'] == true) return 'Invites';
+    if (item['isRequestItem'] == true || item['type'] == 'request') return 'Requests';
+    final t = (item['type'] ?? '').toString();
+    if (t == 'reminder_12h') return 'Reminders';
+    if (t == 'host_update') return 'Host Updates';
+    return 'Activity';
+  }
+
+  String _categoryBadgeLabel(String type) {
+    switch (type) {
+      case 'reminder_12h':
+        return 'Reminder';
+      case 'host_update':
+        return 'Host Update';
+      case 'approval':
+        return 'Approved';
+      case 'rejection':
+        return 'Declined';
+      case 'removal':
+        return 'Removed';
+      case 'event':
+        return 'Event';
+      default:
+        return 'Activity';
+    }
+  }
 
   String _formatTimestamp(DateTime? dt) {
     if (dt == null) return "Just now";
@@ -297,27 +325,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ),
                 ),
 
-                // Filter chips
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _buildFilterChip("All"),
-                        const SizedBox(width: 8),
-                        _buildFilterChip("Invites"),
-                        const SizedBox(width: 8),
-                        _buildFilterChip("Requests"),
-                        const SizedBox(width: 8),
-                        _buildFilterChip("Updates"),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Main DB Content Stream
+                // Main DB Content Stream (with live Category tabs & counts)
                 Expanded(
                   child: user == null
                       ? const Center(
@@ -454,17 +462,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                           });
                                         }
 
-                                        List<Map<String, dynamic>> filteredItems = items;
-                                        if (_activeFilter == "Invites") {
-                                          filteredItems = items.where((i) => i['isInvitationItem'] == true).toList();
-                                        } else if (_activeFilter == "Requests") {
-                                          filteredItems = items.where((i) => i['isRequestItem'] == true || i['type'] == 'request').toList();
-                                        } else if (_activeFilter == "Updates") {
-                                          filteredItems = items.where((i) =>
-                                              i['isInvitationItem'] != true &&
-                                              i['isRequestItem'] != true &&
-                                              i['type'] != 'request').toList();
+                                        final Map<String, int> counts = {
+                                          'All': items.length,
+                                          'Invites': 0,
+                                          'Requests': 0,
+                                          'Reminders': 0,
+                                          'Host Updates': 0,
+                                          'Activity': 0,
+                                        };
+                                        for (final item in items) {
+                                          final cat = _categoryForItem(item);
+                                          counts[cat] = (counts[cat] ?? 0) + 1;
                                         }
+
+                                        final List<Map<String, dynamic>> filteredItems = _activeFilter == "All"
+                                            ? List<Map<String, dynamic>>.from(items)
+                                            : items.where((i) => _categoryForItem(i) == _activeFilter).toList();
 
                                         filteredItems.sort((a, b) {
                                           final aTime = a['timestamp'] as DateTime?;
@@ -473,54 +486,82 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                           return bTime.compareTo(aTime);
                                         });
 
-                                        if (filteredItems.isEmpty) {
-                                          return Center(
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(32.0),
-                                              child: Column(
-                                                mainAxisAlignment: MainAxisAlignment.center,
-                                                children: [
-                                                  Container(
-                                                    padding: const EdgeInsets.all(22),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(0xFF6366F1).withOpacity(0.12),
-                                                      shape: BoxShape.circle,
-                                                      border: Border.all(color: const Color(0xFF6366F1).withOpacity(0.3)),
-                                                    ),
-                                                    child: const Icon(Icons.notifications_none_rounded, size: 50, color: Color(0xFF6366F1)),
-                                                  ),
-                                                  const SizedBox(height: 20),
-                                                  const Text(
-                                                    "No Notifications Yet",
-                                                    style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
-                                                  ),
-                                                  const SizedBox(height: 8),
-                                                  Text(
-                                                    "When guests request to join your events, hosts invite you, or updates arrive, they will appear right here.",
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13, height: 1.5),
-                                                  ),
-                                                ],
+                                        return Column(
+                                          children: [
+                                            Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
+                                              child: SingleChildScrollView(
+                                                scrollDirection: Axis.horizontal,
+                                                child: Row(
+                                                  children: [
+                                                    _buildCategoryChip("All", Icons.apps_rounded, const Color(0xFF6366F1), counts['All'] ?? 0),
+                                                    const SizedBox(width: 8),
+                                                    _buildCategoryChip("Invites", Icons.mail_rounded, const Color(0xFF00C9FF), counts['Invites'] ?? 0),
+                                                    const SizedBox(width: 8),
+                                                    _buildCategoryChip("Requests", Icons.person_add_rounded, const Color(0xFFFDBB2D), counts['Requests'] ?? 0),
+                                                    const SizedBox(width: 8),
+                                                    _buildCategoryChip("Reminders", Icons.alarm_on_rounded, const Color(0xFFF59E0B), counts['Reminders'] ?? 0),
+                                                    const SizedBox(width: 8),
+                                                    _buildCategoryChip("Host Updates", Icons.campaign_rounded, const Color(0xFF00C9FF), counts['Host Updates'] ?? 0),
+                                                    const SizedBox(width: 8),
+                                                    _buildCategoryChip("Activity", Icons.bolt_rounded, const Color(0xFF10B981), counts['Activity'] ?? 0),
+                                                  ],
+                                                ),
                                               ),
                                             ),
-                                          );
-                                        }
+                                            const SizedBox(height: 8),
+                                            Expanded(
+                                              child: filteredItems.isEmpty
+                                                  ? Center(
+                                                      child: Padding(
+                                                        padding: const EdgeInsets.all(32.0),
+                                                        child: Column(
+                                                          mainAxisAlignment: MainAxisAlignment.center,
+                                                          children: [
+                                                            Container(
+                                                              padding: const EdgeInsets.all(22),
+                                                              decoration: BoxDecoration(
+                                                                color: const Color(0xFF6366F1).withOpacity(0.12),
+                                                                shape: BoxShape.circle,
+                                                                border: Border.all(color: const Color(0xFF6366F1).withOpacity(0.3)),
+                                                              ),
+                                                              child: const Icon(Icons.notifications_none_rounded, size: 50, color: Color(0xFF6366F1)),
+                                                            ),
+                                                            const SizedBox(height: 20),
+                                                            Text(
+                                                              _activeFilter == "All"
+                                                                  ? "No Notifications Yet"
+                                                                  : "No $_activeFilter Yet",
+                                                              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                                                            ),
+                                                            const SizedBox(height: 8),
+                                                            Text(
+                                                              "When guests request to join your events, hosts invite you, or updates arrive, they will appear right here.",
+                                                              textAlign: TextAlign.center,
+                                                              style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13, height: 1.5),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    )
+                                                  : ListView.builder(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                                                      physics: const BouncingScrollPhysics(),
+                                                      itemCount: filteredItems.length,
+                                                      itemBuilder: (context, index) {
+                                                        final item = filteredItems[index];
 
-                                        return ListView.builder(
-                                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                                          physics: const BouncingScrollPhysics(),
-                                          itemCount: filteredItems.length,
-                                          itemBuilder: (context, index) {
-                                            final item = filteredItems[index];
-
-                                            if (item['isInvitationItem'] == true) {
-                                              return _buildInvitationCard(item);
-                                            } else if (item['isRequestItem'] == true) {
-                                              return _buildPendingRequestCard(item);
-                                            } else {
-                                              return _buildNotificationCard(item);
-                                            }
-                                          },
+                                                        if (item['isInvitationItem'] == true) {
+                                                          return _buildInvitationCard(item);
+                                                        } else if (item['isRequestItem'] == true) {
+                                                          return _buildPendingRequestCard(item);
+                                                        } else {
+                                                          return _buildNotificationCard(item);
+                                                        }
+                                                      },
+                                                    ),
+                                            ),
+                                          ],
                                         );
                                       },
                                     );
@@ -539,30 +580,55 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  Widget _buildFilterChip(String label) {
+  Widget _buildCategoryChip(String label, IconData icon, Color accent, int count) {
     final bool isSelected = _activeFilter == label;
     return GestureDetector(
       onTap: () => setState(() => _activeFilter = label),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF6366F1) : Colors.white.withOpacity(0.06),
+          color: isSelected ? accent : Colors.white.withOpacity(0.05),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected ? const Color(0xFF6366F1) : Colors.white.withOpacity(0.12),
+            color: isSelected ? accent : Colors.white.withOpacity(0.11),
           ),
           boxShadow: isSelected
-              ? [BoxShadow(color: const Color(0xFF6366F1).withOpacity(0.35), blurRadius: 8, offset: const Offset(0, 3))]
+              ? [BoxShadow(color: accent.withOpacity(0.32), blurRadius: 8, offset: const Offset(0, 3))]
               : [],
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : Colors.white.withOpacity(0.6),
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            fontSize: 13,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: isSelected ? Colors.white : accent),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? Colors.white : Colors.white.withOpacity(0.72),
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                fontSize: 12.5,
+              ),
+            ),
+            if (count > 0) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: isSelected ? Colors.black.withOpacity(0.24) : accent.withOpacity(0.18),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(
+                    color: isSelected ? Colors.white : accent,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -918,6 +984,29 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   children: [
                     Row(
                       children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: color.withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            _categoryBadgeLabel(type).toUpperCase(),
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(timeStr, style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 11.5)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
                         if (isUnread) ...[
                           Container(
                             width: 7,
@@ -937,8 +1026,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(timeStr, style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 11.5)),
                       ],
                     ),
                     const SizedBox(height: 4),

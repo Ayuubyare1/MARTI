@@ -29,6 +29,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (uid != null && uid.isNotEmpty) {
       NotificationService.instance.startRealtimeMonitoring(uid);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NotificationService.instance.ensureNotificationPermission();
+    });
   }
 
   @override
