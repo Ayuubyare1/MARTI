@@ -1180,14 +1180,40 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
     final bool showVip = (item['vipPublic'] ?? false) && isVipEnabled && vipOpen && vipCode.isNotEmpty;
     final bool showPrv = (item['privatePublic'] ?? false) && isPrvEnabled && prvOpen && privateCode.isNotEmpty;
 
-    String? suggestedCode;
-    if (showReg) {
-      suggestedCode = regularCode;
-    } else if (showVip) {
-      suggestedCode = vipCode;
-    } else if (showPrv) {
-      suggestedCode = privateCode;
-    }
+    final bool isPaid = item['isPaid'] == true;
+    final String generalPrice = (item['generalPrice'] ?? item['price'] ?? '').toString();
+    final String regPrice = (item['regularPrice'] ?? generalPrice).toString();
+    final String vipPrice = (item['vipPrice'] ?? generalPrice).toString();
+    final String prvPrice = (item['privatePrice'] ?? generalPrice).toString();
+
+    final List<Map<String, dynamic>> publicCodes = [
+      if (showReg)
+        {
+          'label': 'Regular',
+          'code': regularCode,
+          'price': isPaid ? regPrice : '',
+          'color': const Color(0xFF00C9FF),
+        },
+      if (showVip)
+        {
+          'label': 'VIP',
+          'code': vipCode,
+          'price': isPaid ? vipPrice : '',
+          'color': const Color(0xFFFDBB2D),
+        },
+      if (showPrv)
+        {
+          'label': 'Private',
+          'code': privateCode,
+          'price': isPaid ? prvPrice : '',
+          'color': const Color(0xFFFC466B),
+        },
+    ];
+
+    // Pre-fill only when there is a single obvious public code; when 2+ are public,
+    // let the guest tap the exact tier code they want inside JoinEventSheet.
+    final String? suggestedCode =
+        publicCodes.length == 1 ? publicCodes.first['code'] as String : null;
 
     return ElevatedButton.icon(
       onPressed: () {
@@ -1196,7 +1222,10 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
           isScrollControlled: true,
           useSafeArea: true,
           backgroundColor: Colors.transparent,
-          builder: (_) => JoinEventSheet(initialCode: suggestedCode),
+          builder: (_) => JoinEventSheet(
+            initialCode: suggestedCode,
+            publicCodes: publicCodes,
+          ),
         );
       },
       icon: const Icon(Icons.login_rounded, size: 22),
