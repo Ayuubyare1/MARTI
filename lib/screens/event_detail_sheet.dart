@@ -795,9 +795,13 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                               final bool reinviteStopped = myReqData['reinvite_stopped'] == true;
                               final String codeUsed = (myReqData['code_used'] ?? '').toString().toUpperCase();
                               final String personalSubCode = (myReqData['personal_referral_code'] ?? '').toString().toUpperCase();
-                              final String displayCode = codeUsed.isNotEmpty ? codeUsed : (personalSubCode.isNotEmpty ? personalSubCode : 'PENDING');
                               final bool joinedViaReferral = codeUsed.startsWith('REF-');
                               final bool canUseReferral = !joinedViaReferral && personalSubCode.isNotEmpty && !reinviteStopped;
+                              final String displayCode = codeUsed.isNotEmpty
+                                  ? codeUsed
+                                  : (privateCode.isNotEmpty
+                                      ? privateCode.toUpperCase()
+                                      : (!reinviteStopped && personalSubCode.isNotEmpty ? personalSubCode : 'PRIVATE'));
 
                               // Determine Code Type
                               String codeTypeLabel = "Registered Guest";
@@ -871,68 +875,75 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                                 style: TextStyle(color: codeTypeColor, fontWeight: FontWeight.bold, fontSize: 11),
                                               ),
                                             ),
-                                            if (!reinviteStopped)
-                                              IconButton(
-                                                icon: const Icon(Icons.copy_rounded, color: Colors.white70, size: 18),
-                                                onPressed: () {
-                                                  Clipboard.setData(ClipboardData(text: displayCode));
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    SnackBar(
-                                                      content: Text("Code copied: $displayCode"),
-                                                      backgroundColor: codeTypeColor,
-                                                      behavior: SnackBarBehavior.floating,
-                                                    ),
-                                                  );
-                                                },
-                                              ),
+                                            IconButton(
+                                              icon: const Icon(Icons.copy_rounded, color: Colors.white70, size: 18),
+                                              onPressed: () {
+                                                Clipboard.setData(ClipboardData(text: displayCode));
+                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                  SnackBar(
+                                                    content: Text("Code copied: $displayCode"),
+                                                    backgroundColor: codeTypeColor,
+                                                    behavior: SnackBarBehavior.floating,
+                                                  ),
+                                                );
+                                              },
+                                            ),
                                           ],
                                         ),
                                         const SizedBox(height: 6),
-                                        if (reinviteStopped)
-                                          Row(
-                                            children: [
-                                              const Icon(Icons.block_rounded, color: Colors.redAccent, size: 16),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  "Re-invite stopped by host — code hidden",
-                                                  style: TextStyle(color: Colors.red.shade300, fontWeight: FontWeight.w700, fontSize: 13),
-                                                ),
-                                              ),
-                                            ],
-                                          )
-                                        else
-                                          SelectableText(
-                                            displayCode,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.w900,
-                                              fontSize: 20,
-                                              letterSpacing: 2.5,
-                                              fontFamily: 'monospace',
-                                            ),
+                                        SelectableText(
+                                          displayCode,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 20,
+                                            letterSpacing: 2.5,
+                                            fontFamily: 'monospace',
                                           ),
-                                        if (canUseReferral && personalSubCode != codeUsed) ...[
+                                        ),
+                                        if (personalSubCode.isNotEmpty && !joinedViaReferral && personalSubCode != codeUsed) ...[
                                           const SizedBox(height: 10),
-                                          Container(
-                                            padding: const EdgeInsets.all(10),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withOpacity(0.04),
-                                              borderRadius: BorderRadius.circular(12),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                const Icon(Icons.share_rounded, color: Color(0xFFFC466B), size: 16),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    "Personal Sub-Code for Friends: $personalSubCode",
-                                                    style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                                          if (reinviteStopped)
+                                            Container(
+                                              padding: const EdgeInsets.all(10),
+                                              decoration: BoxDecoration(
+                                                color: Colors.red.withOpacity(0.08),
+                                                borderRadius: BorderRadius.circular(12),
+                                                border: Border.all(color: Colors.red.withOpacity(0.3)),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  const Icon(Icons.block_rounded, color: Colors.redAccent, size: 16),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      "Re-invite sub-code stopped by host — hidden",
+                                                      style: TextStyle(color: Colors.red.shade300, fontWeight: FontWeight.w700, fontSize: 12),
+                                                    ),
                                                   ),
-                                                ),
-                                              ],
+                                                ],
+                                              ),
+                                            )
+                                          else
+                                            Container(
+                                              padding: const EdgeInsets.all(10),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white.withOpacity(0.04),
+                                                borderRadius: BorderRadius.circular(12),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  const Icon(Icons.share_rounded, color: Color(0xFFFC466B), size: 16),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      "Personal Sub-Code for Friends: $personalSubCode",
+                                                      style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                          ),
                                         ],
                                       ],
                                     ),
