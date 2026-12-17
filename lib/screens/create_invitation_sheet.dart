@@ -24,12 +24,15 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
   TimeOfDay? _selectedTime;
   bool _isLoading = false;
 
-  bool _requiresApproval = false;
   bool _allowRefund = false;
-  bool _isPublic = false; // false = Private (invite/code only), true = Public (visible to everyone)
+  // Per-code Visibility (true = Public, false = Private)
   bool _vipPublic = false;
-  bool _regularPublic = true;
+  bool _regularPublic = false;
   bool _privatePublic = false;
+  // Per-code Require Approval (true = Pending approval, false = Auto-accepted)
+  bool _vipRequiresApproval = false;
+  bool _regularRequiresApproval = false;
+  bool _privateRequiresApproval = false;
   
   final List<String> _categories = ['Wedding', 'Birthdays', 'Graduation', 'Business', 'Dinner', 'Party', 'Other'];
   String _selectedCategory = 'Wedding';
@@ -110,11 +113,14 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
       _titleController.text = data['title'] ?? '';
       _locationController.text = data['location'] ?? '';
       _descriptionController.text = data['description'] ?? '';
-      _isPublic = data['isPublic'] ?? false;
-      _vipPublic = data['vipPublic'] ?? false;
-      _regularPublic = data['regularPublic'] ?? true;
-      _privatePublic = data['privatePublic'] ?? false;
-      _requiresApproval = data['requiresApproval'] ?? false;
+      final bool legacyIsPublic = data['isPublic'] ?? false;
+      _vipPublic = legacyIsPublic && (data['vipPublic'] ?? false);
+      _regularPublic = legacyIsPublic && (data['regularPublic'] ?? false);
+      _privatePublic = legacyIsPublic && (data['privatePublic'] ?? false);
+      final bool legacyRequiresApproval = data['requiresApproval'] ?? false;
+      _vipRequiresApproval = data['vipRequiresApproval'] ?? legacyRequiresApproval;
+      _regularRequiresApproval = data['regularRequiresApproval'] ?? legacyRequiresApproval;
+      _privateRequiresApproval = data['privateRequiresApproval'] ?? legacyRequiresApproval;
       _allowRefund = data['allowRefund'] ?? false;
       _allowReferral = data['allowReferral'] ?? false;
       if (!_allowReferral) {
@@ -371,6 +377,14 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           ? int.tryParse(_privateLimitController.text.trim())
           : null;
 
+      final bool vipPublic = _vipEnabled && _vipPublic;
+      final bool regularPublic = _regularEnabled && _regularPublic;
+      final bool privatePublic = _privateEnabled && _privatePublic;
+      final bool isAnyPublic = vipPublic || regularPublic || privatePublic;
+      final bool anyRequiresApproval = (_vipEnabled && _vipRequiresApproval) ||
+          (_regularEnabled && _regularRequiresApproval) ||
+          (_privateEnabled && _privateRequiresApproval);
+
       if (isEditing) {
         // ── UPDATE existing event ──────────────────────────────────
         await SupabaseService.instance.client
@@ -382,11 +396,14 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           'time': timeStr,
           'location': _locationController.text.trim(),
           'description': _descriptionController.text.trim(),
-          'is_public': _isPublic,
-          'vip_public': _isPublic && _vipEnabled && _vipPublic,
-          'regular_public': _isPublic && _regularEnabled && _regularPublic,
-          'private_public': _isPublic && _privateEnabled && _privatePublic,
-          'requires_approval': _requiresApproval,
+          'is_public': isAnyPublic,
+          'vip_public': vipPublic,
+          'regular_public': regularPublic,
+          'private_public': privatePublic,
+          'requires_approval': anyRequiresApproval,
+          'vip_requires_approval': _vipRequiresApproval,
+          'regular_requires_approval': _regularRequiresApproval,
+          'private_requires_approval': _privateRequiresApproval,
           'allow_refund': _isPaidEvent && _allowRefund,
           'allow_referral': _allowReferral,
           'referral_limit': _allowReferral ? _referralLimit : 0,
@@ -438,11 +455,14 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           'time': timeStr,
           'location': _locationController.text.trim(),
           'description': _descriptionController.text.trim(),
-          'is_public': _isPublic,
-          'vip_public': _isPublic && _vipEnabled && _vipPublic,
-          'regular_public': _isPublic && _regularEnabled && _regularPublic,
-          'private_public': _isPublic && _privateEnabled && _privatePublic,
-          'requires_approval': _requiresApproval,
+          'is_public': isAnyPublic,
+          'vip_public': vipPublic,
+          'regular_public': regularPublic,
+          'private_public': privatePublic,
+          'requires_approval': anyRequiresApproval,
+          'vip_requires_approval': _vipRequiresApproval,
+          'regular_requires_approval': _regularRequiresApproval,
+          'private_requires_approval': _privateRequiresApproval,
           'allow_refund': _isPaidEvent && _allowRefund,
           'allow_referral': _allowReferral,
           'referral_limit': _allowReferral ? _referralLimit : 0,
@@ -579,23 +599,6 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                     _buildTextField("Description", Icons.description, maxLines: 3, controller: _descriptionController),
                     const SizedBox(height: 24),
 
-                    // Visibility Selector (Public / Private)
-                    _buildVisibilitySection(),
-                    const SizedBox(height: 20),
-
-                    // Approval Switch
-                    _buildToggleCard(
-                      title: "Require Approval",
-                      subtitle: _requiresApproval
-                          ? "Guests must request to attend."
-                          : "Guests are automatically accepted.",
-                      icon: Icons.verified_user_rounded,
-                      iconColor: const Color(0xFF6366F1),
-                      value: _requiresApproval,
-                      onChanged: (val) => setState(() => _requiresApproval = val),
-                    ),
-                    const SizedBox(height: 20),
-
                     // Event Pricing Section (Paid Event)
                     _buildPricingSection(),
                     const SizedBox(height: 20),
@@ -608,24 +611,14 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                     Text(
                       widget.eventData != null
                           ? "Your Event Codes"
-                          : "Generated Access Codes",
+                          : "Access Codes",
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.eventData != null
-                          ? "Toggle each code ON or OFF as needed. Disabled codes cannot be used by guests to join."
-                          : "Share these codes with your guests so they can access the event. You can turn individual codes ON/OFF anytime.",
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.6),
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
                     _buildCodeRow(
                       "VIP Code", 
@@ -645,12 +638,13 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                         }
                         setState(() {
                           _vipEnabled = val;
-                          if (!val && _isPublic) {
-                            _vipPublic = false;
-                            _ensureAtLeastOnePublicCode();
-                          }
+                          if (!val) _vipPublic = false;
                         });
                       },
+                      isPublic: _vipPublic,
+                      onPublicChanged: (val) => setState(() => _vipPublic = val),
+                      requiresApproval: _vipRequiresApproval,
+                      onRequiresApprovalChanged: (val) => setState(() => _vipRequiresApproval = val),
                       accessMode: _vipAccessMode,
                       onAccessModeChanged: (val) => setState(() => _vipAccessMode = val),
                       price: _isPaidEvent 
@@ -676,12 +670,13 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                         }
                         setState(() {
                           _regularEnabled = val;
-                          if (!val && _isPublic) {
-                            _regularPublic = false;
-                            _ensureAtLeastOnePublicCode();
-                          }
+                          if (!val) _regularPublic = false;
                         });
                       },
+                      isPublic: _regularPublic,
+                      onPublicChanged: (val) => setState(() => _regularPublic = val),
+                      requiresApproval: _regularRequiresApproval,
+                      onRequiresApprovalChanged: (val) => setState(() => _regularRequiresApproval = val),
                       accessMode: _regularAccessMode,
                       onAccessModeChanged: (val) => setState(() => _regularAccessMode = val),
                       price: _isPaidEvent 
@@ -881,10 +876,7 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                     }
                     setState(() {
                       _privateEnabled = val;
-                      if (!val && _isPublic) {
-                        _privatePublic = false;
-                        _ensureAtLeastOnePublicCode();
-                      }
+                      if (!val) _privatePublic = false;
                     });
                   },
                 ),
@@ -922,81 +914,74 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
             ),
 
             if (_privateEnabled) ...[
-              const SizedBox(height: 16),
-              Divider(color: Colors.white.withOpacity(0.1)),
               const SizedBox(height: 12),
+              Divider(color: Colors.white.withOpacity(0.1), height: 1),
+              const SizedBox(height: 10),
+              _buildCodeSettingsSwitches(
+                color: color,
+                isPublic: _privatePublic,
+                onPublicChanged: (val) => setState(() => _privatePublic = val),
+                requiresApproval: _privateRequiresApproval,
+                onRequiresApprovalChanged: (val) => setState(() => _privateRequiresApproval = val),
+              ),
+              const SizedBox(height: 10),
               _buildWhoCanAccessSelector(
                 color: color,
                 selectedMode: _privateAccessMode,
                 onChanged: (val) => setState(() => _privateAccessMode = val),
               ),
-              const SizedBox(height: 16),
-              Divider(color: Colors.white.withOpacity(0.1)),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
+              Divider(color: Colors.white.withOpacity(0.1), height: 1),
+              const SizedBox(height: 8),
 
-              // Referral Toggle
+              // Referral Toggle (compact)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          "Allow Re-Inviting",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                          ),
+                  Row(
+                    children: [
+                      Icon(Icons.group_add_rounded, color: _allowReferral ? color : Colors.white54, size: 17),
+                      const SizedBox(width: 8),
+                      Text(
+                        _allowReferral ? "Re-Inviting ($_referralLimit max)" : "Allow Re-Inviting",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _allowReferral
-                              ? "Each holder can invite up to $_referralLimit more guests."
-                              : "No one can invite others using this code.",
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.55),
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  Switch(
-                    value: _allowReferral,
-                    activeColor: color,
-                    onChanged: (val) {
-                      setState(() {
-                        _allowReferral = val;
-                        if (!val) {
-                          _referralLimit = 0;
-                        } else if (_referralLimit == 0) {
-                          _referralLimit = 2;
-                        }
-                      });
-                    },
+                  Transform.scale(
+                    scale: 0.82,
+                    child: Switch(
+                      value: _allowReferral,
+                      activeColor: color,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: (val) {
+                        setState(() {
+                          _allowReferral = val;
+                          if (!val) {
+                            _referralLimit = 0;
+                          } else if (_referralLimit == 0) {
+                            _referralLimit = 2;
+                          }
+                        });
+                      },
+                    ),
                   ),
                 ],
               ),
 
               // Referral Limit Selector (only shown if referral is ON)
               AnimatedCrossFade(
-                duration: const Duration(milliseconds: 300),
+                duration: const Duration(milliseconds: 250),
                 crossFadeState: _allowReferral
                     ? CrossFadeState.showFirst
                     : CrossFadeState.showSecond,
                 firstChild: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 14),
-                    Text(
-                      "Max guests each holder can invite:",
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.6),
-                        fontSize: 13,
-                      ),
-                    ),
                     const SizedBox(height: 10),
                     // Number chips 1-10
                     Wrap(
@@ -1013,18 +998,15 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                             }),
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 200),
-                              width: 44,
-                              height: 44,
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
                                 color: isSelected ? color : Colors.white.withOpacity(0.07),
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: isSelected ? color : Colors.white.withOpacity(0.15),
                                   width: 1.5,
                                 ),
-                                boxShadow: isSelected
-                                    ? [BoxShadow(color: color.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))]
-                                    : [],
                               ),
                               child: Center(
                                 child: Text(
@@ -1032,7 +1014,7 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                                   style: TextStyle(
                                     color: isSelected ? Colors.white : Colors.white.withOpacity(0.6),
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 16,
+                                    fontSize: 14,
                                   ),
                                 ),
                               ),
@@ -1045,29 +1027,26 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
-                            height: 44,
+                            height: 40,
                             decoration: BoxDecoration(
                               color: _isCustomLimit ? color : Colors.white.withOpacity(0.07),
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: _isCustomLimit ? color : Colors.white.withOpacity(0.15),
                                 width: 1.5,
                               ),
-                              boxShadow: _isCustomLimit
-                                  ? [BoxShadow(color: color.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4))]
-                                  : [],
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.edit, size: 14, color: _isCustomLimit ? Colors.white : Colors.white.withOpacity(0.6)),
+                                Icon(Icons.edit, size: 13, color: _isCustomLimit ? Colors.white : Colors.white.withOpacity(0.6)),
                                 const SizedBox(width: 4),
                                 Text(
                                   "Custom",
                                   style: TextStyle(
                                     color: _isCustomLimit ? Colors.white : Colors.white.withOpacity(0.6),
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 13,
+                                    fontSize: 12,
                                   ),
                                 ),
                               ],
@@ -1081,11 +1060,11 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                       duration: const Duration(milliseconds: 250),
                       crossFadeState: _isCustomLimit ? CrossFadeState.showFirst : CrossFadeState.showSecond,
                       firstChild: Padding(
-                        padding: const EdgeInsets.only(top: 12.0),
+                        padding: const EdgeInsets.only(top: 10.0),
                         child: TextField(
                           controller: _customLimitController,
                           keyboardType: TextInputType.number,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
                           onChanged: (val) {
                             final parsed = int.tryParse(val);
                             if (parsed != null && parsed > 0) {
@@ -1093,17 +1072,18 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                             }
                           },
                           decoration: InputDecoration(
-                            hintText: "Enter any number e.g. 15, 50...",
-                            hintStyle: TextStyle(color: Colors.white.withOpacity(0.3), fontSize: 14),
-                            prefixIcon: const Icon(Icons.people_alt, color: color),
+                            hintText: "Max guests (e.g. 15)",
+                            hintStyle: TextStyle(color: Colors.white.withOpacity(0.3), fontSize: 13),
+                            prefixIcon: const Icon(Icons.people_alt, color: color, size: 18),
+                            isDense: true,
                             filled: true,
                             fillColor: color.withOpacity(0.08),
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(12),
                               borderSide: BorderSide.none,
                             ),
                             focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(12),
                               borderSide: const BorderSide(color: color, width: 1.5),
                             ),
                           ),
@@ -1111,33 +1091,9 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
                       ),
                       secondChild: const SizedBox.shrink(),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      "Each guest using this code can share it with up to $_referralLimit person(s). You can approve or reject each one.",
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.4),
-                        fontSize: 11,
-                        height: 1.5,
-                      ),
-                    ),
                   ],
                 ),
-                secondChild: Padding(
-                  padding: const EdgeInsets.only(top: 8.0),
-                  child: Row(
-                    children: [
-                      Icon(Icons.block, color: Colors.white.withOpacity(0.35), size: 16),
-                      const SizedBox(width: 6),
-                      Text(
-                        "Re-inviting is disabled for this code.",
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.4),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                secondChild: const SizedBox.shrink(),
               ),
             ],
           ],
@@ -1146,63 +1102,104 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
     );
   }
 
-  Widget _buildToggleCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color iconColor,
-    required bool value,
-    required ValueChanged<bool> onChanged,
+  Widget _buildCodeSettingsSwitches({
+    required Color color,
+    required bool isPublic,
+    required ValueChanged<bool> onPublicChanged,
+    required bool requiresApproval,
+    required ValueChanged<bool> onRequiresApprovalChanged,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withOpacity(0.1)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
+    const publicAccent = Color(0xFF00C9FF);
+    return Row(
+      children: [
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: iconColor.withOpacity(0.15),
+              color: (isPublic ? publicAccent : Colors.white).withOpacity(isPublic ? 0.1 : 0.04),
               borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isPublic ? publicAccent.withOpacity(0.45) : Colors.white.withOpacity(0.1),
+              ),
             ),
-            child: Icon(icon, color: iconColor, size: 22),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                Icon(
+                  isPublic ? Icons.public_rounded : Icons.lock_rounded,
+                  color: isPublic ? publicAccent : Colors.white54,
+                  size: 16,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    isPublic ? "Public" : "Private",
+                    style: TextStyle(
+                      color: isPublic ? Colors.white : Colors.white70,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.6),
-                    fontSize: 12,
+                Transform.scale(
+                  scale: 0.78,
+                  child: Switch(
+                    value: isPublic,
+                    activeColor: publicAccent,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: onPublicChanged,
                   ),
                 ),
               ],
             ),
           ),
-          Switch(
-            value: value,
-            activeColor: iconColor,
-            onChanged: onChanged,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: (requiresApproval ? color : Colors.white).withOpacity(requiresApproval ? 0.1 : 0.04),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: requiresApproval ? color.withOpacity(0.45) : Colors.white.withOpacity(0.1),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.verified_user_rounded,
+                  color: requiresApproval ? color : Colors.white54,
+                  size: 16,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    "Approval",
+                    style: TextStyle(
+                      color: requiresApproval ? Colors.white : Colors.white70,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Transform.scale(
+                  scale: 0.78,
+                  child: Switch(
+                    value: requiresApproval,
+                    activeColor: color,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: onRequiresApprovalChanged,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1320,6 +1317,10 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
     String? price,
     required bool isEnabled,
     required ValueChanged<bool> onToggle,
+    required bool isPublic,
+    required ValueChanged<bool> onPublicChanged,
+    required bool requiresApproval,
+    required ValueChanged<bool> onRequiresApprovalChanged,
     required String accessMode,
     required ValueChanged<String> onAccessModeChanged,
   }) {
@@ -1424,9 +1425,17 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
               ],
             ),
             if (isEnabled) ...[
-              const SizedBox(height: 14),
-              Divider(color: Colors.white.withOpacity(0.08), height: 1),
               const SizedBox(height: 12),
+              Divider(color: Colors.white.withOpacity(0.08), height: 1),
+              const SizedBox(height: 10),
+              _buildCodeSettingsSwitches(
+                color: color,
+                isPublic: isPublic,
+                onPublicChanged: onPublicChanged,
+                requiresApproval: requiresApproval,
+                onRequiresApprovalChanged: onRequiresApprovalChanged,
+              ),
+              const SizedBox(height: 10),
               _buildWhoCanAccessSelector(
                 color: color,
                 selectedMode: accessMode,
@@ -1446,72 +1455,26 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
   }) {
     final bool isInvitedOnly = selectedMode == 'who_invited';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.shield_outlined, color: color, size: 15),
-                const SizedBox(width: 6),
-                const Text(
-                  "Who Can Access",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: (isInvitedOnly ? Colors.amber : color).withOpacity(0.16),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: (isInvitedOnly ? Colors.amber : color).withOpacity(0.45),
-                ),
-              ),
-              child: Text(
-                isInvitedOnly ? "INVITED ONLY" : "WHO GET",
-                style: TextStyle(
-                  color: isInvitedOnly ? Colors.amber : color,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ),
-          ],
+        Expanded(
+          child: _whoAccessOptionCard(
+            title: "Who Get",
+            icon: Icons.vpn_key_rounded,
+            color: color,
+            selected: !isInvitedOnly,
+            onTap: () => onChanged('who_get'),
+          ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _whoAccessOptionCard(
-                title: "Who Get",
-                subtitle: "Anyone with code",
-                icon: Icons.vpn_key_rounded,
-                color: color,
-                selected: !isInvitedOnly,
-                onTap: () => onChanged('who_get'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _whoAccessOptionCard(
-                title: "Who Invited",
-                subtitle: "Owner invited only",
-                icon: Icons.mail_lock_rounded,
-                color: color,
-                selected: isInvitedOnly,
-                onTap: () => onChanged('who_invited'),
-              ),
-            ),
-          ],
+        const SizedBox(width: 8),
+        Expanded(
+          child: _whoAccessOptionCard(
+            title: "Who Invited",
+            icon: Icons.mail_lock_rounded,
+            color: color,
+            selected: isInvitedOnly,
+            onTap: () => onChanged('who_invited'),
+          ),
         ),
       ],
     );
@@ -1519,7 +1482,6 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
 
   Widget _whoAccessOptionCard({
     required String title,
-    required String subtitle,
     required IconData icon,
     required Color color,
     required bool selected,
@@ -1529,7 +1491,7 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: selected ? color.withOpacity(0.18) : Colors.white.withOpacity(0.04),
           borderRadius: BorderRadius.circular(12),
@@ -1539,37 +1501,22 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
           ),
         ),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: selected ? color : Colors.white54, size: 17),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: selected ? Colors.white : Colors.white70,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      color: Colors.white.withOpacity(0.5),
-                      fontSize: 10,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+            Icon(icon, color: selected ? color : Colors.white54, size: 15),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white70,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (selected)
-              Icon(Icons.check_circle_rounded, color: color, size: 15),
           ],
         ),
       ),
@@ -2359,327 +2306,6 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
             secondChild: const SizedBox.shrink(),
           ),
         ],
-      ),
-    );
-  }
-
-  void _ensureAtLeastOnePublicCode() {
-    final anyPublic = (_vipEnabled && _vipPublic) ||
-        (_regularEnabled && _regularPublic) ||
-        (_privateEnabled && _privatePublic);
-    if (!anyPublic) {
-      if (_regularEnabled) {
-        _regularPublic = true;
-      } else if (_vipEnabled) {
-        _vipPublic = true;
-      } else if (_privateEnabled) {
-        _privatePublic = true;
-      }
-    }
-  }
-
-  void _togglePublicCode(String tier) {
-    final bool currentlySelected = tier == 'vip'
-        ? _vipPublic
-        : (tier == 'regular' ? _regularPublic : _privatePublic);
-
-    if (currentlySelected) {
-      final int activePublicCount = (_vipEnabled && _vipPublic ? 1 : 0) +
-          (_regularEnabled && _regularPublic ? 1 : 0) +
-          (_privateEnabled && _privatePublic ? 1 : 0);
-      if (activePublicCount <= 1) {
-        TopBanner.show(
-          context,
-          title: "Required",
-          message: "At least one active code must stay Public when the event is Public.",
-          icon: Icons.info_outline_rounded,
-          color: Colors.amber,
-        );
-        return;
-      }
-    }
-
-    setState(() {
-      if (tier == 'vip') _vipPublic = !_vipPublic;
-      if (tier == 'regular') _regularPublic = !_regularPublic;
-      if (tier == 'private') _privatePublic = !_privatePublic;
-    });
-  }
-
-  Widget _buildVisibilitySection() {
-    const accent = Color(0xFF00C9FF);
-    final bool allEnabledPublic = (!_vipEnabled || _vipPublic) &&
-        (!_regularEnabled || _regularPublic) &&
-        (!_privateEnabled || _privatePublic);
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: _isPublic ? accent.withOpacity(0.45) : Colors.white.withOpacity(0.1),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: (_isPublic ? accent : const Color(0xFFFC466B)).withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  _isPublic ? Icons.public_rounded : Icons.lock_outline_rounded,
-                  color: _isPublic ? accent : const Color(0xFFFC466B),
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      "Event Visibility",
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      _isPublic
-                          ? "Public: Visible to everyone. Choose which code(s) are public below."
-                          : "Private: Only joined guests and access-code holders can see it.",
-                      style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => setState(() => _isPublic = false),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      color: !_isPublic ? const Color(0xFFFC466B).withOpacity(0.2) : Colors.white.withOpacity(0.04),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: !_isPublic ? const Color(0xFFFC466B) : Colors.white.withOpacity(0.1),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.lock_rounded,
-                          size: 16,
-                          color: !_isPublic ? const Color(0xFFFC466B) : Colors.white54,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          "Private",
-                          style: TextStyle(
-                            color: !_isPublic ? Colors.white : Colors.white54,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => setState(() {
-                    _isPublic = true;
-                    _ensureAtLeastOnePublicCode();
-                  }),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      color: _isPublic ? accent.withOpacity(0.2) : Colors.white.withOpacity(0.04),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: _isPublic ? accent : Colors.white.withOpacity(0.1),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.public_rounded,
-                          size: 16,
-                          color: _isPublic ? accent : Colors.white54,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          "Public",
-                          style: TextStyle(
-                            color: _isPublic ? Colors.white : Colors.white54,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          AnimatedCrossFade(
-            duration: const Duration(milliseconds: 250),
-            crossFadeState: _isPublic ? CrossFadeState.showFirst : CrossFadeState.showSecond,
-            firstChild: Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "Which access code(s) should be Public?",
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.8),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () => setState(() {
-                          _vipPublic = _vipEnabled;
-                          _regularPublic = _regularEnabled;
-                          _privatePublic = _privateEnabled;
-                        }),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: allEnabledPublic ? accent.withOpacity(0.2) : Colors.white.withOpacity(0.06),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: allEnabledPublic ? accent : Colors.white.withOpacity(0.15),
-                            ),
-                          ),
-                          child: Text(
-                            "Select All",
-                            style: TextStyle(
-                              color: allEnabledPublic ? accent : Colors.white70,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      _buildPublicCodeChip(
-                        label: "Regular",
-                        color: const Color(0xFF00C9FF),
-                        enabled: _regularEnabled,
-                        selected: _regularEnabled && _regularPublic,
-                        onTap: () => _togglePublicCode('regular'),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildPublicCodeChip(
-                        label: "VIP",
-                        color: const Color(0xFFFDBB2D),
-                        enabled: _vipEnabled,
-                        selected: _vipEnabled && _vipPublic,
-                        onTap: () => _togglePublicCode('vip'),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildPublicCodeChip(
-                        label: "Private",
-                        color: const Color(0xFFFC466B),
-                        enabled: _privateEnabled,
-                        selected: _privateEnabled && _privatePublic,
-                        onTap: () => _togglePublicCode('private'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    "Only selected code(s) will be visible for public access. Unselected codes remain hidden & private.",
-                    style: TextStyle(
-                      color: Colors.white.withOpacity(0.45),
-                      fontSize: 11,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            secondChild: const SizedBox.shrink(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPublicCodeChip({
-    required String label,
-    required Color color,
-    required bool enabled,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: enabled ? onTap : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: !enabled
-                ? Colors.white.withOpacity(0.02)
-                : (selected ? color.withOpacity(0.2) : Colors.white.withOpacity(0.04)),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: !enabled
-                  ? Colors.white.withOpacity(0.06)
-                  : (selected ? color : Colors.white.withOpacity(0.14)),
-              width: 1.3,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                !enabled
-                    ? Icons.block
-                    : (selected ? Icons.check_circle_rounded : Icons.lock_outline_rounded),
-                size: 14,
-                color: !enabled ? Colors.white24 : (selected ? color : Colors.white38),
-              ),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  color: !enabled ? Colors.white24 : (selected ? Colors.white : Colors.white54),
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

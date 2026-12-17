@@ -91,16 +91,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _greetingText(),
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: Colors.white.withOpacity(0.6),
-                                letterSpacing: 1.2,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
                               user != null
                                   ? "Welcome, ${_firstName(user)} 👋"
                                   : "Welcome Back 👋",
@@ -432,12 +422,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         return bT.compareTo(aT);
                       });
 
+                      final featuredRows = filteredRows.take(4).toList();
                       final publicRows = filteredRows.where((d) => d['is_public'] == true).toList();
+                      final displayedPublicRows = publicRows.take(5).toList();
+                      final int safeCurrentPage = featuredRows.isEmpty
+                          ? 0
+                          : (_currentPage >= featuredRows.length ? featuredRows.length - 1 : _currentPage);
 
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (filteredRows.isEmpty)
+                          if (featuredRows.isEmpty)
                             SizedBox(
                               height: 220,
                               child: Center(
@@ -465,10 +460,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                   controller: _pageController,
                                   physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
                                   onPageChanged: (index) => setState(() => _currentPage = index),
-                                  itemCount: filteredRows.length,
+                                  itemCount: featuredRows.length,
                                   itemBuilder: (context, index) {
-                                    final docData = filteredRows[index];
-                                    final isFocused = _currentPage == index;
+                                    final docData = featuredRows[index];
+                                    final isFocused = safeCurrentPage == index;
                                     final type = (docData['type'] ?? 'Other').toString();
                                     final colors = EventCardHelper.colorsForType(type);
                                     final icon = EventCardHelper.iconForType(type);
@@ -811,8 +806,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             // Indicator dots
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
-                              children: List.generate(filteredRows.length, (dotIndex) {
-                                final isCurrent = _currentPage == dotIndex;
+                              children: List.generate(featuredRows.length, (dotIndex) {
+                                final isCurrent = safeCurrentPage == dotIndex;
                                 return AnimatedContainer(
                                   duration: const Duration(milliseconds: 300),
                                   margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -945,9 +940,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
                               padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                              itemCount: publicRows.length,
+                              itemCount: displayedPublicRows.length,
                               itemBuilder: (context, idx) {
-                                final pubData = publicRows[idx];
+                                final pubData = displayedPublicRows[idx];
                                 return PublicEventCard(
                                   docData: pubData,
                                   onTap: () {
@@ -977,13 +972,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
-  }
-
-  String _greetingText() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return "Good Morning,";
-    if (hour < 17) return "Good Afternoon,";
-    return "Good Evening,";
   }
 
   String _firstName(User user) {

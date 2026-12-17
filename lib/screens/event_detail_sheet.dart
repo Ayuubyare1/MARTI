@@ -745,14 +745,21 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                   final String regAccessMode = (item['regularAccessMode'] ?? 'who_get').toString();
                                   final String vipAccessMode = (item['vipAccessMode'] ?? 'who_get').toString();
                                   final String prvAccessMode = (item['privateAccessMode'] ?? 'who_get').toString();
+                                  final bool isEventPublic = item['isPublic'] == true;
+                                  final bool regPub = isEventPublic && (item['regularPublic'] ?? false);
+                                  final bool vipPub = isEventPublic && (item['vipPublic'] ?? false);
+                                  final bool prvPub = isEventPublic && (item['privatePublic'] ?? false);
+                                  final bool regApp = item['regularRequiresApproval'] ?? (item['requiresApproval'] ?? false);
+                                  final bool vipApp = item['vipRequiresApproval'] ?? (item['requiresApproval'] ?? false);
+                                  final bool prvApp = item['privateRequiresApproval'] ?? (item['requiresApproval'] ?? false);
 
                                   return Column(
                                     children: [
-                                      _buildCodeCard("Regular Code", regularCode, const Color(0xFF00C9FF), price: isPaid ? regularPrice : null, isEnabled: isRegEnabled, isInvitedOnly: regAccessMode == 'who_invited'),
+                                      _buildCodeCard("Regular Code", regularCode, const Color(0xFF00C9FF), price: isPaid ? regularPrice : null, isEnabled: isRegEnabled, isInvitedOnly: regAccessMode == 'who_invited', visibilityBadge: regPub ? "PUBLIC" : "PRIVATE", approvalBadge: regApp ? "APPROVAL ON" : null),
                                       const SizedBox(height: 10),
-                                      _buildCodeCard("VIP Code", vipCode, const Color(0xFFFDBB2D), price: isPaid ? vipPrice : null, isEnabled: isVipEnabled, isInvitedOnly: vipAccessMode == 'who_invited'),
+                                      _buildCodeCard("VIP Code", vipCode, const Color(0xFFFDBB2D), price: isPaid ? vipPrice : null, isEnabled: isVipEnabled, isInvitedOnly: vipAccessMode == 'who_invited', visibilityBadge: vipPub ? "PUBLIC" : "PRIVATE", approvalBadge: vipApp ? "APPROVAL ON" : null),
                                       const SizedBox(height: 10),
-                                      _buildCodeCard("Private Code", privateCode, const Color(0xFFFC466B), price: isPaid ? privatePrice : null, isEnabled: isPrvEnabled, isInvitedOnly: prvAccessMode == 'who_invited'),
+                                      _buildCodeCard("Private Code", privateCode, const Color(0xFFFC466B), price: isPaid ? privatePrice : null, isEnabled: isPrvEnabled, isInvitedOnly: prvAccessMode == 'who_invited', visibilityBadge: prvPub ? "PUBLIC" : "PRIVATE", approvalBadge: prvApp ? "APPROVAL ON" : null),
                                     ],
                                   );
                                 },
@@ -767,15 +774,16 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                               final myReqData = _myRequest;
 
                               if (myReqData == null) {
+                                final bool isEventPublic = item['isPublic'] == true;
                                 final bool isRegEnabled = item['regularEnabled'] ?? true;
                                 final bool isVipEnabled = item['vipEnabled'] ?? true;
                                 final bool isPrvEnabled = item['privateEnabled'] ?? true;
                                 final bool regOpen = (item['regularAccessMode'] ?? 'who_get') != 'who_invited';
                                 final bool vipOpen = (item['vipAccessMode'] ?? 'who_get') != 'who_invited';
                                 final bool prvOpen = (item['privateAccessMode'] ?? 'who_get') != 'who_invited';
-                                final bool showReg = (item['regularPublic'] ?? true) && isRegEnabled && regOpen && regularCode.isNotEmpty;
-                                final bool showVip = (item['vipPublic'] ?? false) && isVipEnabled && vipOpen && vipCode.isNotEmpty;
-                                final bool showPrv = (item['privatePublic'] ?? false) && isPrvEnabled && prvOpen && privateCode.isNotEmpty;
+                                final bool showReg = isEventPublic && (item['regularPublic'] ?? false) && isRegEnabled && regOpen && regularCode.isNotEmpty;
+                                final bool showVip = isEventPublic && (item['vipPublic'] ?? false) && isVipEnabled && vipOpen && vipCode.isNotEmpty;
+                                final bool showPrv = isEventPublic && (item['privatePublic'] ?? false) && isPrvEnabled && prvOpen && privateCode.isNotEmpty;
 
                                 if (!showReg && !showVip && !showPrv) {
                                   return const SizedBox.shrink();
@@ -1199,15 +1207,16 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
       );
     }
 
+    final bool isEventPublic = item['isPublic'] == true;
     final bool isRegEnabled = item['regularEnabled'] ?? true;
     final bool isVipEnabled = item['vipEnabled'] ?? true;
     final bool isPrvEnabled = item['privateEnabled'] ?? true;
     final bool regOpen = (item['regularAccessMode'] ?? 'who_get') != 'who_invited';
     final bool vipOpen = (item['vipAccessMode'] ?? 'who_get') != 'who_invited';
     final bool prvOpen = (item['privateAccessMode'] ?? 'who_get') != 'who_invited';
-    final bool showReg = (item['regularPublic'] ?? true) && isRegEnabled && regOpen && regularCode.isNotEmpty;
-    final bool showVip = (item['vipPublic'] ?? false) && isVipEnabled && vipOpen && vipCode.isNotEmpty;
-    final bool showPrv = (item['privatePublic'] ?? false) && isPrvEnabled && prvOpen && privateCode.isNotEmpty;
+    final bool showReg = isEventPublic && (item['regularPublic'] ?? false) && isRegEnabled && regOpen && regularCode.isNotEmpty;
+    final bool showVip = isEventPublic && (item['vipPublic'] ?? false) && isVipEnabled && vipOpen && vipCode.isNotEmpty;
+    final bool showPrv = isEventPublic && (item['privatePublic'] ?? false) && isPrvEnabled && prvOpen && privateCode.isNotEmpty;
 
     final bool isPaid = item['isPaid'] == true;
     final String generalPrice = (item['generalPrice'] ?? item['price'] ?? '').toString();
@@ -1850,6 +1859,8 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
     String? price,
     bool isEnabled = true,
     bool isInvitedOnly = false,
+    String? visibilityBadge,
+    String? approvalBadge,
   }) {
     final String cleanPrice = (price ?? '').trim();
     final bool hasPaidPrice = cleanPrice.isNotEmpty && cleanPrice != '0';
@@ -1886,7 +1897,10 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -1903,7 +1917,6 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
@@ -1919,8 +1932,7 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                           ),
                         ),
                       ),
-                      if (isInvitedOnly) ...[
-                        const SizedBox(width: 6),
+                      if (isInvitedOnly)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                           decoration: BoxDecoration(
@@ -1936,7 +1948,18 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                             ),
                           ),
                         ),
-                      ],
+                      if (visibilityBadge != null)
+                        Icon(
+                          visibilityBadge == 'PUBLIC' ? Icons.public_rounded : Icons.lock_rounded,
+                          color: visibilityBadge == 'PUBLIC' ? const Color(0xFF00C9FF) : Colors.white54,
+                          size: 14,
+                        ),
+                      if (approvalBadge != null)
+                        const Icon(
+                          Icons.verified_user_rounded,
+                          color: Color(0xFF818CF8),
+                          size: 14,
+                        ),
                     ],
                   ),
                   const SizedBox(height: 8),

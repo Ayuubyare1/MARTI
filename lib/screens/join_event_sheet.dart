@@ -216,7 +216,7 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
       final String date = matchedData['date'] ?? '';
       final String time = matchedData['time'] ?? '';
       final String location = matchedData['location'] ?? 'Venue';
-      final bool requiresApproval = matchedData['requires_approval'] == true;
+      final bool legacyRequiresApproval = matchedData['requires_approval'] == true;
       final bool allowRefund = matchedData['allow_refund'] == true;
 
       // ── Determine pricing & ticket tier ───────────────────────
@@ -406,7 +406,14 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
       final double ticketPrice = double.tryParse(rawPriceStr.replaceAll(RegExp(r'[^0-9.]'), '').trim()) ?? 0.0;
       final bool isPaidEvent = isPaidFlag || ticketPrice > 0.0;
 
-      final bool effectiveRequiresApproval = requiresApproval || wasRemovedBefore;
+      final bool vipRequiresApproval = matchedData['vip_requires_approval'] ?? legacyRequiresApproval;
+      final bool regularRequiresApproval = matchedData['regular_requires_approval'] ?? legacyRequiresApproval;
+      final bool privateRequiresApproval = matchedData['private_requires_approval'] ?? legacyRequiresApproval;
+      final bool tierRequiresApproval = isVip
+          ? vipRequiresApproval
+          : (isPrv ? privateRequiresApproval : regularRequiresApproval);
+
+      final bool effectiveRequiresApproval = tierRequiresApproval || wasRemovedBefore;
 
       // ── MARTIWOLLET Payment Flow (Strict: Must pay to join!) ───────
       if (isPaidEvent && ticketPrice > 0.0) {

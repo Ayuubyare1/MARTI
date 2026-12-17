@@ -99,9 +99,9 @@ class EventCardHelper {
     final String hostId = (docData['creator_id'] ?? '').toString();
     final bool isMine = currentUserId != null && hostId == currentUserId;
     final bool isPublic = docData['is_public'] == true;
-    final bool vipPublic = docData['vip_public'] == true;
-    final bool regularPublic = docData['regular_public'] ?? true;
-    final bool privatePublic = docData['private_public'] == true;
+    final bool vipPublic = isPublic && (docData['vip_public'] == true);
+    final bool regularPublic = isPublic && (docData['regular_public'] ?? false);
+    final bool privatePublic = isPublic && (docData['private_public'] == true);
 
     return {
       'id': docId,
@@ -118,6 +118,10 @@ class EventCardHelper {
       'vipPublic': vipPublic,
       'regularPublic': regularPublic,
       'privatePublic': privatePublic,
+      'requiresApproval': docData['requires_approval'] ?? false,
+      'vipRequiresApproval': docData['vip_requires_approval'] ?? (docData['requires_approval'] ?? false),
+      'regularRequiresApproval': docData['regular_requires_approval'] ?? (docData['requires_approval'] ?? false),
+      'privateRequiresApproval': docData['private_requires_approval'] ?? (docData['requires_approval'] ?? false),
       'icon': icon,
       'color': colors[0],
       'vipCode': (isMine || (isPublic && vipPublic)) ? (docData['vip_code'] ?? '') : '',
