@@ -89,7 +89,10 @@ class _NotifyGuestsSheetState extends State<NotifyGuestsSheet> {
         TopBanner.show(
           context,
           title: "Error",
-          message: "Could not notify guests: $e",
+          message: SupabaseService.safeUserError(
+            e,
+            fallback: "Could not send notification. Please try again.",
+          ),
           icon: Icons.error_outline_rounded,
           color: Colors.redAccent,
         );

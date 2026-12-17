@@ -514,7 +514,10 @@ class _CreateInvitationSheetState extends State<CreateInvitationSheet> {
         TopBanner.show(
           context,
           title: "Error",
-          message: "Error: $e",
+          message: SupabaseService.safeUserError(
+            e,
+            fallback: "Could not save event. Please try again.",
+          ),
           icon: Icons.error_outline_rounded,
           color: Colors.redAccent,
         );

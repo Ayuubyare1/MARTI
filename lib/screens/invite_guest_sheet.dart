@@ -248,7 +248,10 @@ class _InviteGuestSheetState extends State<InviteGuestSheet> {
         TopBanner.show(
           context,
           title: "Error",
-          message: "Failed to send invitation: $e",
+          message: SupabaseService.safeUserError(
+            e,
+            fallback: "Failed to send invitation. Please try again.",
+          ),
           icon: Icons.error_outline_rounded,
           color: Colors.redAccent,
         );

@@ -7,6 +7,21 @@ import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    return const Material(
+      color: Color(0xFF0A0A0C),
+      child: Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Something went wrong. Please restart or try again.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white70, fontSize: 14),
+          ),
+        ),
+      ),
+    );
+  };
   await Supabase.initialize(
     url: 'https://uaydddyqquwzaekwckzb.supabase.co',
     publishableKey: 'sb_publishable_EVrpP5BrBqo8VHQ0U1YZ8g_3nHz1zaR',

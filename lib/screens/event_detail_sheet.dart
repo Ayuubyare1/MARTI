@@ -11,7 +11,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'guests_sheet.dart';
 import 'join_event_sheet.dart';
 import 'my_reinvited_sheet.dart';
-import 'scanner_screen.dart';
 import '../widgets/modern_confirm_dialog.dart';
 import '../widgets/notify_guests_sheet.dart';
 import '../widgets/top_banner.dart';
@@ -29,8 +28,6 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
   bool _showQr = false;
   bool _showMyCodes = false;
   bool _isEventPaused = false;
-  bool _isScanned = false;
-  int _scanAttempts = 0;
   StreamSubscription<List<Map<String, dynamic>>>? _requestsSub;
   Map<String, dynamic>? _myRequest;
   bool _loadingMyRequest = false;
@@ -686,31 +683,6 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => _showQuickCheckSheet(context, item),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF6366F1).withOpacity(0.18),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(color: const Color(0xFF6366F1).withOpacity(0.4)),
-                                    ),
-                                    child: const Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Icon(Icons.flash_on_rounded, color: Color(0xFF6366F1), size: 18),
-                                        SizedBox(height: 4),
-                                        Text(
-                                          "Quick Check",
-                                          style: TextStyle(color: Color(0xFF6366F1), fontWeight: FontWeight.bold, fontSize: 12),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
                             ],
                           ),
 
@@ -746,7 +718,33 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                   final String regAccessMode = (item['regularAccessMode'] ?? 'who_get').toString();
                                   final String vipAccessMode = (item['vipAccessMode'] ?? 'who_get').toString();
                                   final String prvAccessMode = (item['privateAccessMode'] ?? 'who_get').toString();
-                                  final bool isEventPublic = item['isPublic'] == true;
+                                  if (_isEventPaused) {
+      return Container(
+        height: 58,
+        decoration: BoxDecoration(
+          color: Colors.amber.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.amber.withOpacity(0.4), width: 1.4),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.pause_circle_filled_rounded, color: Colors.amberAccent, size: 22),
+            SizedBox(width: 8),
+            Text(
+              "Event Paused — Joining Closed",
+              style: TextStyle(
+                color: Colors.amberAccent,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final bool isEventPublic = item['isPublic'] == true;
                                   final bool regPub = isEventPublic && (item['regularPublic'] ?? false);
                                   final bool vipPub = isEventPublic && (item['vipPublic'] ?? false);
                                   final bool prvPub = isEventPublic && (item['privatePublic'] ?? false);
@@ -775,7 +773,33 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                               final myReqData = _myRequest;
 
                               if (myReqData == null) {
-                                final bool isEventPublic = item['isPublic'] == true;
+                                if (_isEventPaused) {
+      return Container(
+        height: 58,
+        decoration: BoxDecoration(
+          color: Colors.amber.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.amber.withOpacity(0.4), width: 1.4),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.pause_circle_filled_rounded, color: Colors.amberAccent, size: 22),
+            SizedBox(width: 8),
+            Text(
+              "Event Paused — Joining Closed",
+              style: TextStyle(
+                color: Colors.amberAccent,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final bool isEventPublic = item['isPublic'] == true;
                                 final bool isRegEnabled = item['regularEnabled'] ?? true;
                                 final bool isVipEnabled = item['vipEnabled'] ?? true;
                                 final bool isPrvEnabled = item['privateEnabled'] ?? true;
@@ -1189,6 +1213,32 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
       );
     }
 
+    if (_isEventPaused) {
+      return Container(
+        height: 58,
+        decoration: BoxDecoration(
+          color: Colors.amber.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.amber.withOpacity(0.4), width: 1.4),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.pause_circle_filled_rounded, color: Colors.amberAccent, size: 22),
+            SizedBox(width: 8),
+            Text(
+              "Event Paused — Joining Closed",
+              style: TextStyle(
+                color: Colors.amberAccent,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final bool isEventPublic = item['isPublic'] == true;
     final bool isRegEnabled = item['regularEnabled'] ?? true;
     final bool isVipEnabled = item['vipEnabled'] ?? true;
@@ -1258,292 +1308,6 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
         elevation: 10,
         shadowColor: const Color(0xFF00C9FF).withOpacity(0.4),
       ),
-    );
-  }
-
-  void _showQuickCheckSheet(BuildContext context, Map<String, dynamic> event) {
-    final TextEditingController codeCtrl = TextEditingController();
-    Map<String, dynamic>? foundResult;
-    String? resultDocId;
-    bool isSearching = false;
-    bool searched = false;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            Future<void> performCheck() async {
-              final String input = codeCtrl.text.trim().toUpperCase();
-              if (input.isEmpty) return;
-
-              setSheetState(() {
-                isSearching = true;
-                searched = false;
-                foundResult = null;
-                resultDocId = null;
-              });
-
-              try {
-                final rows = await SupabaseService.instance.client
-                    .from('requests')
-                    .select()
-                    .eq('event_id', (event['id'] ?? '').toString());
-
-                for (var data in rows) {
-                  final String codeUsed = (data['code_used'] ?? '').toString().trim().toUpperCase();
-                  final String referralCode = (data['personal_referral_code'] ?? '').toString().trim().toUpperCase();
-
-                  if (codeUsed == input || referralCode == input) {
-                    foundResult = data;
-                    resultDocId = data['id']?.toString();
-                    break;
-                  }
-                }
-              } catch (_) {
-              } finally {
-                setSheetState(() {
-                  isSearching = false;
-                  searched = true;
-                });
-              }
-            }
-
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
-              ),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFF16161D),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-                  border: Border.all(color: Colors.white.withOpacity(0.12)),
-                ),
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 44, height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.3),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.flash_on_rounded, color: Color(0xFF6366F1), size: 24),
-                            SizedBox(width: 8),
-                            Text(
-                              "Quick Code Check",
-                              style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF00C9FF)),
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => ScannerScreen(scanAttempts: _scanAttempts, event: event),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-
-                    Container(
-                      height: 52,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.06),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white.withOpacity(0.15)),
-                      ),
-                      child: Row(
-                        children: [
-                          const SizedBox(width: 14),
-                          const Icon(Icons.vpn_key_rounded, color: Color(0xFF6366F1), size: 20),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: codeCtrl,
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                              decoration: InputDecoration(
-                                hintText: "Enter guest code or sub-code...",
-                                hintStyle: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 13),
-                                border: InputBorder.none,
-                              ),
-                              onSubmitted: (_) => performCheck(),
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: performCheck,
-                            child: Container(
-                              margin: const EdgeInsets.all(6),
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF6366F1),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: isSearching
-                                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                                  : const Text("Check", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    if (searched && foundResult != null) ...[
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.05),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: Colors.white.withOpacity(0.12)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  foundResult!['applicant_display_name'] ?? 'Guest User',
-                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: (foundResult!['status'] == 'Accepted' ? Colors.green : Colors.amber).withOpacity(0.18),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    foundResult!['status'] ?? 'Pending',
-                                    style: TextStyle(
-                                      color: foundResult!['status'] == 'Accepted' ? Colors.green : Colors.amber,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            if (foundResult!['code_used'] != null)
-                              Text("Code Used: ${foundResult!['code_used']}", style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 12)),
-                            if (foundResult!['reinvited'] != null)
-                              Text("Re-invite Usage: ${foundResult!['reinvited']} / ${foundResult!['reinvite_limit'] ?? 2}", style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 12)),
-
-                            const SizedBox(height: 14),
-
-                            if (foundResult!['is_scanned'] == true)
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                decoration: BoxDecoration(
-                                  color: Colors.green.withOpacity(0.18),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: Colors.green.withOpacity(0.4)),
-                                ),
-                                child: const Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.check_circle, color: Colors.green, size: 18),
-                                    SizedBox(width: 8),
-                                    Text("Already Checked-In ✓", style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 13)),
-                                  ],
-                                ),
-                              )
-                            else
-                              GestureDetector(
-                                onTap: () async {
-                                  if (resultDocId != null) {
-                                    await SupabaseService.instance.client
-                                        .from('requests')
-                                        .update({
-                                      'is_scanned': true,
-                                      'scanned_at': DateTime.now().toUtc().toIso8601String(),
-                                    }).eq('id', resultDocId!);
-                                    setSheetState(() {
-                                      foundResult!['is_scanned'] = true;
-                                    });
-                                    if (mounted) {
-                                      TopBanner.show(
-                                        context,
-                                        title: "Guest Admitted!",
-                                        message: "${foundResult!['applicant_display_name']} is now checked in.",
-                                        icon: Icons.check_circle_rounded,
-                                        color: Colors.green.shade700,
-                                      );
-                                    }
-                                  }
-                                },
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF6366F1),
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: const Center(
-                                    child: Text(
-                                      "Admit Guest (Mark Checked-In)",
-                                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ] else if (searched) ...[
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.red.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Colors.red.withOpacity(0.2)),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
-                            SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                "No registered guest or sub-code found matching this code.",
-                                style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 16),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 
@@ -2077,7 +1841,12 @@ class _CreatorQrCardState extends State<_CreatorQrCard> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Download failed: $e'),
+            content: Text(
+              SupabaseService.safeUserError(
+                e,
+                fallback: 'Could not save QR code. Please try again.',
+              ),
+            ),
             backgroundColor: Colors.red.shade700,
             behavior: SnackBarBehavior.floating,
           ),

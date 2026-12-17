@@ -561,16 +561,61 @@ class SupabaseService {
     if (msg.contains('rate limit') || msg.contains('too many')) {
       return 'Too many failed attempts. Please try again later.';
     }
-    return e.message;
+    if (msg.contains('expired') || msg.contains('otp')) {
+      return 'Your verification link or session has expired. Please try again.';
+    }
+    return 'Authentication failed. Please check your details and try again.';
   }
 
   static String friendlyDbError(PostgrestException e) {
+    final msg = e.message.toLowerCase();
+    if (msg.contains('paused by the host')) {
+      return 'This event is currently paused by the host. No one can join right now.';
+    }
+    if (msg.contains('restricted to invited guests only')) {
+      return 'This access code is restricted to invited guests only.';
+    }
+    if (msg.contains('only the event owner')) {
+      return 'Only the event owner can perform this action.';
+    }
     if (e.code == '23505') {
-      return 'This username or record is already in use.';
+      return 'This record already exists.';
     }
     if (e.code == '42501') {
-      return 'Permission denied while saving your profile.';
+      return 'You do not have permission to perform this action.';
     }
-    return e.message;
+    if (e.code == '23503') {
+      return 'The selected item is no longer available.';
+    }
+    return 'Unable to complete this request. Please try again.';
+  }
+
+  /// Converts any exception into a safe, user-friendly message without exposing
+  /// internal database details, URLs, file paths, or stack traces.
+  static String safeUserError(
+    Object error, {
+    String fallback = 'Something went wrong. Please try again.',
+  }) {
+    if (error is AuthException) {
+      return friendlyError(error);
+    }
+    if (error is PostgrestException) {
+      return friendlyDbError(error);
+    }
+    if (error is FormatException) {
+      return 'Invalid input format. Please check your details.';
+    }
+    final raw = error.toString().toLowerCase();
+    if (raw.contains('socketexception') ||
+        raw.contains('clientexception') ||
+        raw.contains('failed host lookup') ||
+        raw.contains('connection refused') ||
+        raw.contains('connection reset') ||
+        raw.contains('timed out') ||
+        raw.contains('timeoutexception') ||
+        raw.contains('network is unreachable')) {
+      return 'Network error. Please check your internet connection and try again.';
+    }
+    return fallback;
   }
 }

@@ -97,6 +97,16 @@ class _LoginScreenState extends State<LoginScreen>
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(SupabaseService.safeUserError(e, fallback: 'Unable to sign in right now. Please try again.')),
+            backgroundColor: const Color(0xFFFC466B),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        );
       } finally {
         if (mounted) setState(() => _isLoading = false);
       }

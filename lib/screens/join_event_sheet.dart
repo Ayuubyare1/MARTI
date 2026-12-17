@@ -138,6 +138,22 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
         return;
       }
 
+      // Block joining if event is PAUSED (nobody can join — not via code, referral, or invite)
+      final String evtStatus = (matchedData['status'] ?? '').toString().trim().toLowerCase();
+      if (evtStatus == 'paused') {
+        if (mounted) {
+          setState(() { _isLoading = false; });
+          TopBanner.show(
+            context,
+            title: "Event Paused",
+            message: "This event is currently paused by the host. No one can join right now.",
+            icon: Icons.pause_circle_filled_rounded,
+            color: Colors.amber,
+          );
+        }
+        return;
+      }
+
       // Block joining your own event
       final String eventCreatorId = (matchedData['creator_id'] ?? '').toString();
       if (eventCreatorId.isNotEmpty && eventCreatorId == (user?.id ?? '')) {
@@ -616,7 +632,10 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
           TopBanner.show(
             context,
             title: "Cannot Join",
-            message: e.toString().replaceFirst('PostgrestException(message: ', '').split(', code:').first,
+            message: SupabaseService.safeUserError(
+              e,
+              fallback: "Could not join event right now. Please try again.",
+            ),
             icon: Icons.block_rounded,
             color: Colors.redAccent,
           );
@@ -667,7 +686,10 @@ class _JoinEventSheetState extends State<JoinEventSheet> {
         TopBanner.show(
           context,
           title: "Error",
-          message: "Error joining event: $e",
+          message: SupabaseService.safeUserError(
+            e,
+            fallback: "Unable to join event. Please try again.",
+          ),
           icon: Icons.error_outline_rounded,
           color: Colors.redAccent,
         );

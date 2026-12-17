@@ -342,7 +342,10 @@ class _ScannerScreenState extends State<ScannerScreen>
         TopBanner.show(
           context,
           title: 'Scan Error',
-          message: '$e',
+          message: SupabaseService.safeUserError(
+            e,
+            fallback: 'Could not verify QR code. Please try again.',
+          ),
           icon: Icons.error_outline_rounded,
           color: Colors.redAccent,
         );

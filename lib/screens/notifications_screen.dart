@@ -174,7 +174,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         TopBanner.show(
           context,
           title: "Error",
-          message: "Failed to accept invitation: $e",
+          message: SupabaseService.safeUserError(
+            e,
+            fallback: "Could not accept invitation. Please try again.",
+          ),
           icon: Icons.error_outline_rounded,
           color: Colors.redAccent,
         );

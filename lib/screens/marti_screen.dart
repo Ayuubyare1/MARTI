@@ -563,13 +563,13 @@ class _MartiScreenState extends State<MartiScreen> with TickerProviderStateMixin
                   .eq('creator_id', user.id),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Center(
+                  return const Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
+                      padding: EdgeInsets.all(24),
                       child: Text(
-                        'Could not load your events: ${snapshot.error}',
+                        'Could not load your events. Please check your connection and try again.',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white70),
+                        style: TextStyle(color: Colors.white70),
                       ),
                     ),
                   );
@@ -729,7 +729,16 @@ class _MartiScreenState extends State<MartiScreen> with TickerProviderStateMixin
           stream: Supabase.instance.client.from('events').stream(primaryKey: ['id']),
           builder: (context, eventsSnap) {
             if (eventsSnap.hasError) {
-              return Center(child: Text('Error: ${eventsSnap.error}', style: const TextStyle(color: Colors.white)));
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Could not load attending events. Please check your connection and try again.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ),
+              );
             }
             if (eventsSnap.connectionState == ConnectionState.waiting &&
                 !eventsSnap.hasData) {
