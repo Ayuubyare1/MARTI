@@ -12,6 +12,7 @@ import 'guests_sheet.dart';
 import 'join_event_sheet.dart';
 import 'my_reinvited_sheet.dart';
 import 'scanner_screen.dart';
+import '../widgets/modern_confirm_dialog.dart';
 import '../widgets/notify_guests_sheet.dart';
 import '../widgets/top_banner.dart';
 import '../services/supabase_service.dart';
@@ -1025,42 +1026,21 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                   GestureDetector(
                                     onTap: () async {
                                       final bool allowRefund = item['allowRefund'] == true;
-                                      final bool? confirm = await showDialog<bool>(
-                                        context: context,
-                                        builder: (ctx) => AlertDialog(
-                                          backgroundColor: const Color(0xFF1E1E2E),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                                          title: const Row(
-                                            children: [
-                                              Icon(Icons.exit_to_app_rounded, color: Colors.redAccent, size: 28),
-                                              SizedBox(width: 10),
-                                              Text("Leave Event?", style: TextStyle(color: Colors.white)),
-                                            ],
-                                          ),
-                                          content: Text(
-                                            allowRefund
-                                                ? "Are you sure you want to leave this event? If you paid for a ticket, the full amount will be refunded to your MARTIWOLLET. You will need an invitation code to join again."
-                                                : "Are you sure you want to leave this event? This event does NOT allow self-refunds, so any paid ticket will NOT be refunded. You will need an invitation code to join again.",
-                                            style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 15, height: 1.5),
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () => Navigator.pop(ctx, false),
-                                              child: const Text("Cancel", style: TextStyle(color: Colors.white70)),
-                                            ),
-                                            ElevatedButton(
-                                              onPressed: () => Navigator.pop(ctx, true),
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: Colors.redAccent,
-                                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                              ),
-                                              child: const Text("Leave", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                                            ),
-                                          ],
-                                        ),
+                                      final String title = (item['title'] ?? 'this event').toString();
+                                      final bool confirm = await ModernConfirmDialog.show(
+                                        context,
+                                        title: "Leave Event?",
+                                        message: allowRefund
+                                            ? "Leave '$title'? Paid tickets are refunded to your MARTIWOLLET."
+                                            : "Leave '$title'? Paid tickets for this event are non-refundable.",
+                                        icon: Icons.exit_to_app_rounded,
+                                        accentColor: const Color(0xFFFC466B),
+                                        badgeText: allowRefund ? "Refundable" : "No Self-Refund",
+                                        badgeColor: allowRefund ? const Color(0xFF10B981) : Colors.amber,
+                                        confirmLabel: "Leave Event",
                                       );
 
-                                      if (confirm == true) {
+                                      if (confirm) {
                                         final user = SupabaseService.instance.currentUser;
                                         if (user != null) {
                                           final String docId = (item['id'] ?? '').toString();
@@ -1070,15 +1050,17 @@ class _EventDetailSheetState extends State<EventDetailSheet> {
                                           );
 
                                           if (mounted) {
+                                            final rootOverlay = Overlay.of(context, rootOverlay: true);
                                             Navigator.pop(context);
                                             final String refundMsg = refunded > 0
-                                                ? " \$${refunded.toStringAsFixed(refunded % 1 == 0 ? 0 : 2)} refunded to your MARTIWOLLET."
+                                                ? " \$${refunded.toStringAsFixed(refunded % 1 == 0 ? 0 : 2)} refunded to MARTIWOLLET."
                                                 : "";
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              SnackBar(
-                                                content: Text("You have successfully left the event.$refundMsg"),
-                                                backgroundColor: Colors.green,
-                                              ),
+                                            TopBanner.showOnOverlay(
+                                              rootOverlay,
+                                              title: "Left Event",
+                                              message: "You left '$title'.$refundMsg",
+                                              icon: Icons.exit_to_app_rounded,
+                                              color: refunded > 0 ? const Color(0xFF10B981) : const Color(0xFFFC466B),
                                             );
                                           }
                                         }

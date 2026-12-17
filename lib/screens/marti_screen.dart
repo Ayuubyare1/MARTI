@@ -7,6 +7,8 @@ import 'guests_sheet.dart';
 import 'event_detail_sheet.dart';
 import 'global_requests_sheet.dart';
 import '../services/supabase_service.dart';
+import '../widgets/modern_confirm_dialog.dart';
+import '../widgets/top_banner.dart';
 
 class MartiScreen extends StatefulWidget {
   const MartiScreen({super.key});
@@ -1077,23 +1079,14 @@ class _MartiScreenState extends State<MartiScreen> with TickerProviderStateMixin
             secondaryBackground: _buildSwipeBackground(false), // Right to left -> Delete
             confirmDismiss: (direction) async {
               if (direction == DismissDirection.endToStart) {
-                // Delete confirmation
-                return await showDialog(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    backgroundColor: const Color(0xFF16161D),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                    title: const Text("Delete Event", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    content: const Text("Are you sure you want to delete this event? This action cannot be undone.", style: TextStyle(color: Colors.white70)),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text("Cancel", style: TextStyle(color: Colors.white54))),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                        onPressed: () => Navigator.of(context).pop(true), 
-                        child: const Text("Delete", style: TextStyle(color: Colors.white))
-                      ),
-                    ],
-                  ),
+                return await ModernConfirmDialog.show(
+                  context,
+                  title: "Delete Event?",
+                  message: "Delete '${item['title']}' permanently? Guests and event data will be removed.",
+                  icon: Icons.delete_forever_rounded,
+                  accentColor: Colors.redAccent,
+                  badgeText: "Permanent",
+                  confirmLabel: "Delete",
                 );
               } else if (direction == DismissDirection.startToEnd) {
                 // Edit action
@@ -1115,6 +1108,15 @@ class _MartiScreenState extends State<MartiScreen> with TickerProviderStateMixin
                       .from('events')
                       .delete()
                       .eq('id', item['id']);
+                  if (mounted) {
+                    TopBanner.show(
+                      context,
+                      title: "Event Deleted",
+                      message: "'${item['title']}' has been deleted.",
+                      icon: Icons.delete_sweep_rounded,
+                      color: Colors.redAccent,
+                    );
+                  }
                 } catch (_) {}
               }
             },
@@ -1128,27 +1130,17 @@ class _MartiScreenState extends State<MartiScreen> with TickerProviderStateMixin
             background: _buildLeaveSwipeBackground(),
             confirmDismiss: (direction) async {
               final bool allowRefund = item['allowRefund'] == true;
-              return await showDialog(
-                context: context,
-                builder: (context) => AlertDialog(
-                  backgroundColor: const Color(0xFF16161D),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  title: const Text("Leave Event?", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  content: Text(
-                    allowRefund
-                        ? "Are you sure you want to leave '${item['title']}'? If you paid for a ticket, it will be refunded to your MARTIWOLLET."
-                        : "Are you sure you want to leave '${item['title']}'? This event does not allow self-refunds if you paid for a ticket.",
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text("Cancel", style: TextStyle(color: Colors.white54))),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFC466B), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                      onPressed: () => Navigator.of(context).pop(true), 
-                      child: const Text("Leave Event", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
-                    ),
-                  ],
-                ),
+              return await ModernConfirmDialog.show(
+                context,
+                title: "Leave Event?",
+                message: allowRefund
+                    ? "Leave '${item['title']}'? Paid tickets will be refunded to your MARTIWOLLET."
+                    : "Leave '${item['title']}'? Paid tickets for this event are non-refundable.",
+                icon: Icons.exit_to_app_rounded,
+                accentColor: const Color(0xFFFC466B),
+                badgeText: allowRefund ? "Refundable" : "No Self-Refund",
+                badgeColor: allowRefund ? const Color(0xFF10B981) : Colors.amber,
+                confirmLabel: "Leave Event",
               );
             },
             onDismissed: (direction) async {
@@ -1166,11 +1158,12 @@ class _MartiScreenState extends State<MartiScreen> with TickerProviderStateMixin
                 final String refundMsg = refunded > 0
                     ? " \$${refunded.toStringAsFixed(refunded % 1 == 0 ? 0 : 2)} refunded to MARTIWOLLET."
                     : "";
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text("You left '${item['title']}'.$refundMsg"),
-                    backgroundColor: refunded > 0 ? const Color(0xFF10B981) : const Color(0xFFFC466B),
-                  ),
+                TopBanner.show(
+                  context,
+                  title: "Left Event",
+                  message: "You left '${item['title']}'.$refundMsg",
+                  icon: Icons.exit_to_app_rounded,
+                  color: refunded > 0 ? const Color(0xFF10B981) : const Color(0xFFFC466B),
                 );
               }
             },

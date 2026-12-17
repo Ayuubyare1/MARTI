@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'request_details_screen.dart';
 import 'invite_guest_sheet.dart';
 import '../services/supabase_service.dart';
+import '../widgets/modern_confirm_dialog.dart';
 import '../widgets/notify_guests_sheet.dart';
 
 class GuestsSheet extends StatefulWidget {
@@ -396,131 +397,69 @@ class _GuestsSheetState extends State<GuestsSheet> {
     );
   }
 
-  void _confirmRemove(Map<String, dynamic> guest) {
+  Future<void> _confirmRemove(Map<String, dynamic> guest) async {
     final bool isScanned = guest['scanned'] == true;
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E2E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Icon(
-              isScanned ? Icons.qr_code_scanner : Icons.person_remove,
-              color: isScanned ? Colors.orange : Colors.red,
-              size: 24,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              isScanned ? "Already Scanned" : "Remove Guest?",
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ],
-        ),
-        content: isScanned
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "${guest['name']} has already been scanned and is currently at the venue.",
-                    style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 14, height: 1.5),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.orange.withOpacity(0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.info_outline, color: Colors.orange, size: 16),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            "Cannot remove a guest who is already at the venue.",
-                            style: TextStyle(color: Colors.orange.shade300, fontSize: 12, height: 1.4),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              )
-            : Text(
-                "Are you sure you want to remove ${guest['name']} from this event? They will no longer be able to attend, and any paid ticket will be automatically refunded to their MARTIWOLLET.",
-                style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 14, height: 1.5),
-              ),
-        actions: isScanned
-            ? [
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white.withOpacity(0.1),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text("OK", style: TextStyle(color: Colors.white)),
-                ),
-              ]
-            : [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text("Cancel", style: TextStyle(color: Colors.white.withOpacity(0.5))),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red.shade700,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    
-                    // Remove from local list for immediate UI feedback
-                    setState(() {
-                      _guests.removeWhere((g) => g['docId'] == guest['docId']);
-                    });
+    if (isScanned) {
+      await ModernConfirmDialog.show(
+        context,
+        title: "Already At Venue",
+        message: "${guest['name']} is already scanned in and cannot be removed.",
+        icon: Icons.qr_code_scanner_rounded,
+        accentColor: Colors.orange,
+        badgeText: "Checked In",
+        confirmLabel: "OK",
+        singleAction: true,
+      );
+      return;
+    }
 
-                    // Remove guest & force refund paid ticket to their MARTIWOLLET
-                    double refunded = 0.0;
-                    final targetEventId = widget.event['id']?.toString();
-                    final eventTitle = (widget.event['title'] ?? 'Event').toString();
-                    if (guest['docId'] != null) {
-                      try {
-                        refunded = await SupabaseService.instance.removeGuest(
-                          requestId: guest['docId'].toString(),
-                          applicantId: guest['applicantId']?.toString(),
-                          eventId: targetEventId,
-                          eventTitle: eventTitle,
-                        );
-                      } catch (_) {}
-                    }
-
-                    if (mounted) {
-                      final refundMsg = refunded > 0
-                          ? " \$${refunded.toStringAsFixed(refunded % 1 == 0 ? 0 : 2)} refunded to MARTIWOLLET."
-                          : "";
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Row(
-                            children: [
-                              const Icon(Icons.person_remove, color: Colors.white),
-                              const SizedBox(width: 8),
-                              Expanded(child: Text("${guest['name']} has been removed.$refundMsg")),
-                            ],
-                          ),
-                          backgroundColor: Colors.red.shade700,
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
-                  },
-                  child: const Text("Remove", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              ],
-      ),
+    final bool confirmed = await ModernConfirmDialog.show(
+      context,
+      title: "Remove Guest?",
+      message: "Remove ${guest['name']} from this event? Any paid ticket is refunded to their MARTIWOLLET.",
+      icon: Icons.person_remove_rounded,
+      accentColor: Colors.redAccent,
+      badgeText: "Auto Refund",
+      confirmLabel: "Remove",
     );
+    if (!confirmed) return;
+
+    setState(() {
+      _guests.removeWhere((g) => g['docId'] == guest['docId']);
+    });
+
+    double refunded = 0.0;
+    final targetEventId = widget.event['id']?.toString();
+    final eventTitle = (widget.event['title'] ?? 'Event').toString();
+    if (guest['docId'] != null) {
+      try {
+        refunded = await SupabaseService.instance.removeGuest(
+          requestId: guest['docId'].toString(),
+          applicantId: guest['applicantId']?.toString(),
+          eventId: targetEventId,
+          eventTitle: eventTitle,
+        );
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      final refundMsg = refunded > 0
+          ? " \$${refunded.toStringAsFixed(refunded % 1 == 0 ? 0 : 2)} refunded to MARTIWOLLET."
+          : "";
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.person_remove, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(child: Text("${guest['name']} has been removed.$refundMsg")),
+            ],
+          ),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _showRequestDetails(Map<String, dynamic> guest) {
@@ -1339,71 +1278,147 @@ class _GuestsSheetState extends State<GuestsSheet> {
 
   void _showChangeLimitDialog(Map<String, dynamic> guest) {
     final controller = TextEditingController(text: '${guest['reinviteLimit']}');
-    showDialog(
+    const accent = Color(0xFFFC466B);
+    showGeneralDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E2E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text("Change Invite Limit", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              "Current: ${guest['reinviteLimit']} (${guest['reinvited']} already used)\nExisting invited guests won't be removed.",
-              style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 13, height: 1.5),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: controller,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
-              decoration: InputDecoration(
-                hintText: "New limit",
-                hintStyle: TextStyle(color: Colors.white.withOpacity(0.3)),
-                filled: true,
-                fillColor: Colors.white.withOpacity(0.07),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: Color(0xFFFC466B)),
+      barrierDismissible: true,
+      barrierLabel: 'Change Invite Limit',
+      barrierColor: Colors.black.withValues(alpha: 0.68),
+      transitionDuration: const Duration(milliseconds: 240),
+      pageBuilder: (ctx, _, __) => const SizedBox.shrink(),
+      transitionBuilder: (ctx, anim, _, __) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutBack);
+        return FadeTransition(
+          opacity: anim,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.9, end: 1.0).animate(curved),
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 26,
+                  right: 26,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom,
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              const Color(0xFF1A1A24).withValues(alpha: 0.96),
+                              const Color(0xFF111118).withValues(alpha: 0.98),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: accent.withValues(alpha: 0.36), width: 1.3),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: accent.withValues(alpha: 0.16),
+                                border: Border.all(color: accent.withValues(alpha: 0.45)),
+                              ),
+                              child: const Icon(Icons.group_add_rounded, color: accent, size: 28),
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              "Change Invite Limit",
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              "Current limit: ${guest['reinviteLimit']} (${guest['reinvited']} used)",
+                              style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 13),
+                            ),
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: controller,
+                              keyboardType: TextInputType.number,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20),
+                              decoration: InputDecoration(
+                                hintText: "New limit",
+                                hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3)),
+                                filled: true,
+                                fillColor: Colors.white.withValues(alpha: 0.06),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: const BorderSide(color: accent, width: 1.5),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.white70,
+                                      side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+                                      backgroundColor: Colors.white.withValues(alpha: 0.04),
+                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                    child: const Text("Cancel", style: TextStyle(fontWeight: FontWeight.w700)),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: accent,
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(vertical: 14),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    ),
+                                    onPressed: () async {
+                                      final newLimit = int.tryParse(controller.text);
+                                      if (newLimit != null && newLimit > 0) {
+                                        setState(() {
+                                          final idx = _guests.indexWhere((g) => g['docId'] == guest['docId']);
+                                          if (idx != -1) _guests[idx]['reinviteLimit'] = newLimit;
+                                        });
+                                        if (guest['docId'] != null) {
+                                          try {
+                                            await SupabaseService.instance.client
+                                                .from('requests')
+                                                .update({'reinvite_limit': newLimit})
+                                                .eq('id', guest['docId']);
+                                          } catch (_) {}
+                                        }
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                      }
+                                    },
+                                    child: const Text("Save", style: TextStyle(fontWeight: FontWeight.w800)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text("Cancel", style: TextStyle(color: Colors.white.withOpacity(0.5))),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFC466B),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            onPressed: () async {
-              final newLimit = int.tryParse(controller.text);
-              if (newLimit != null && newLimit > 0) {
-                setState(() {
-                  final idx = _guests.indexWhere((g) => g['docId'] == guest['docId']);
-                  if (idx != -1) _guests[idx]['reinviteLimit'] = newLimit;
-                });
-                if (guest['docId'] != null) {
-                  try {
-                    await SupabaseService.instance.client
-                        .from('requests')
-                        .update({'reinvite_limit': newLimit})
-                        .eq('id', guest['docId']);
-                  } catch (_) {}
-                }
-                if (ctx.mounted) Navigator.pop(ctx);
-              }
-            },
-            child: const Text("Save", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

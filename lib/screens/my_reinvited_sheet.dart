@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/supabase_service.dart';
+import '../widgets/modern_confirm_dialog.dart';
 import '../widgets/top_banner.dart';
 
 class MyReinvitedSheet extends StatefulWidget {
@@ -25,109 +26,49 @@ class _MyReinvitedSheetState extends State<MyReinvitedSheet> {
     );
   }
 
-  void _confirmRemove(BuildContext context, Map<String, dynamic> guest) {
+  Future<void> _confirmRemove(BuildContext context, Map<String, dynamic> guest) async {
     final bool isScanned = guest['scanned'] == true;
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E2E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Icon(
-              isScanned ? Icons.qr_code_scanner : Icons.person_remove,
-              color: isScanned ? Colors.orange : Colors.red,
-              size: 24,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              isScanned ? "Already Scanned" : "Remove Re-invite?",
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ],
-        ),
-        content: isScanned
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "${guest['name']} has already been scanned and is currently at the venue.",
-                    style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 14, height: 1.5),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.orange.withOpacity(0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.info_outline, color: Colors.orange, size: 16),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            "Cannot remove a guest who is already at the venue.",
-                            style: TextStyle(color: Colors.orange.shade300, fontSize: 12, height: 1.4),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              )
-            : Text(
-                "Are you sure you want to revoke your invite for ${guest['name']}? They will no longer be able to use your code.",
-                style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 14, height: 1.5),
-              ),
-        actions: isScanned
-            ? [
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white.withOpacity(0.1),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text("OK", style: TextStyle(color: Colors.white)),
-                ),
-              ]
-            : [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text("Cancel", style: TextStyle(color: Colors.white.withOpacity(0.5))),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red.shade700,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () async {
-                    if (guest['docId'] != null) {
-                      try {
-                        await SupabaseService.instance.client
-                            .from('requests')
-                            .delete()
-                            .eq('id', guest['docId']);
-                      } catch (_) {}
-                    }
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    if (context.mounted) {
-                      TopBanner.show(
-                        context,
-                        title: "Revoked",
-                        message: "${guest['name']}'s invite has been revoked.",
-                        icon: Icons.person_remove_rounded,
-                        color: Colors.redAccent,
-                      );
-                    }
-                  },
-                  child: const Text("Remove", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              ],
-      ),
+    if (isScanned) {
+      await ModernConfirmDialog.show(
+        context,
+        title: "Already At Venue",
+        message: "${guest['name']} has already checked in and cannot be removed.",
+        icon: Icons.qr_code_scanner_rounded,
+        accentColor: Colors.orange,
+        badgeText: "Checked In",
+        confirmLabel: "OK",
+        singleAction: true,
+      );
+      return;
+    }
+
+    final bool confirmed = await ModernConfirmDialog.show(
+      context,
+      title: "Revoke Invite?",
+      message: "Revoke invite for ${guest['name']}? They will lose access via your code.",
+      icon: Icons.person_remove_rounded,
+      accentColor: Colors.redAccent,
+      confirmLabel: "Revoke",
     );
+    if (!confirmed) return;
+
+    if (guest['docId'] != null) {
+      try {
+        await SupabaseService.instance.client
+            .from('requests')
+            .delete()
+            .eq('id', guest['docId']);
+      } catch (_) {}
+    }
+    if (context.mounted) {
+      TopBanner.show(
+        context,
+        title: "Revoked",
+        message: "${guest['name']}'s invite has been revoked.",
+        icon: Icons.person_remove_rounded,
+        color: Colors.redAccent,
+      );
+    }
   }
 
   @override
